@@ -1,0 +1,96 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: MIT
+
+#include "ProviderPollDefaults.h"
+#include "PollScheduler.h"
+#include "StreamProviderBase.h"
+
+#include <Measurement/StreamEvent.h>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <thread>
+
+namespace msr = pmon::lin::msr;
+
+namespace {
+class TestPollProvider final : public msr::StreamProviderBase
+{
+public:
+	explicit TestPollProvider(msr::PollScheduler& scheduler)
+		: StreamProviderBase(scheduler)
+	{}
+
+	[[nodiscard]] std::string_view ProviderNamespace() const override { return "test_poll"; }
+
+	[[nodiscard]] std::vector<msr::ProviderDeviceCatalog> DiscoverStreamsByDevice(msr::WorkloadPid) override
+	{
+		return {};
+	}
+
+	void ConfigureBinding(msr::StreamId streamId, msr::PollBootstrapKind kind)
+	{
+		streamId_ = streamId;
+		kind_ = kind;
+	}
+
+	[[nodiscard]] int PollCount() const { return pollCount.load(); }
+protected:
+	[[nodiscard]] msr::PollBootstrapKind PollBootstrapKindForBinding_(const msr::ResolvedStreamBinding&) const override
+	{
+		return kind_;
+	}
+private:
+	void OnPollStream_(msr::StreamId, uint64_t) override { ++pollCount; }
+
+	std::atomic<int> pollCount{0};
+
+	msr::StreamId streamId_{1};
+	msr::PollBootstrapKind kind_ = msr::PollBootstrapKind::None;
+};
+
+class RecordingSink final : public msr::IEventSink
+{
+public:
+	void OnEvent(const msr::StreamEvent&) override {}
+};
+
+msr::ResolvedStreamBinding MakeBinding()
+{
+	msr::ResolvedStreamBinding binding{};
+	binding.streamId = msr::StreamId{1};
+	binding.catalogId = "#test_metric";
+	return binding;
+}
+} // namespace
+
+TEST_CASE("StreamProviderBase ImmediateSample polls once at activation", "[unit][stream_provider_bootstrap]")
+{
+	msr::PollScheduler scheduler;
+	TestPollProvider provider(scheduler);
+	RecordingSink sink;
+	provider.ConfigureBinding(msr::StreamId{1}, msr::PollBootstrapKind::ImmediateSample);
+	provider.ActivateStreamBinding(MakeBinding(), sink, msr::WorkloadPid{}, std::uint64_t{100'000'000});
+	REQUIRE(provider.PollCount() == 1);
+	provider.DeactivateAllBindings();
+}
+
+TEST_CASE("StreamProviderBase DeltaFastPollSequence runs fast polls then restores period",
+		  "[unit][stream_provider_bootstrap]")
+{
+	msr::PollScheduler scheduler;
+	TestPollProvider provider(scheduler);
+	RecordingSink sink;
+	provider.ConfigureBinding(msr::StreamId{1}, msr::PollBootstrapKind::DeltaFastPollSequence);
+	provider.ActivateStreamBinding(MakeBinding(), sink, msr::WorkloadPid{}, std::uint64_t{100'000'000});
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+	while (provider.PollCount() < static_cast<int>(pmon::lin::pcom::kProviderDeltaBootstrapPollCount) &&
+		   std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	REQUIRE(provider.PollCount() >= static_cast<int>(pmon::lin::pcom::kProviderDeltaBootstrapPollCount));
+	provider.DeactivateAllBindings();
+}

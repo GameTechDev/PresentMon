@@ -1,0 +1,7 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: MIT
+
+# Intel RAPL package energy counters: world-readable so desktop monitors work without
+# a refreshed powercap supplementary group on every login session.
+ACTION=="add|change", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*", \
+  RUN+="/bin/sh -c 'for f in /sys/class/powercap/intel-rapl/intel-rapl:* /sys/class/powercap/intel-rapl/intel-rapl:*/intel-rapl:*; do if [ -e \"$f/energy_uj\" ]; then chgrp powercap \"$f/energy_uj\" 2>/dev/null; chmod 0644 \"$f/energy_uj\"; fi; done'"

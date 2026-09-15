@@ -1,0 +1,72 @@
+# local tooling
+GravityMark/
+
+# CMake and Ninja build output
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+build.ninja
+.ninja_deps
+.ninja_log
+
+# Compiled artifacts
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+
+# Local validation captures
+/validation-artifacts/*
+!/validation-artifacts/.gitkeep
+
+# Release packages (see scripts/deploy-presentmon.sh)
+/dist/*
+!/dist/.gitkeep
+
+# CTest, profiling, and runtime output
+Testing/
+test-output/
+*.log
+*.jsonl
+core
+core.*
+
+# Package managers and fetched dependencies
+/vcpkg_installed/
+_deps/
+
+# Local caches and application state
+/.cache/
+
+# User-specific CMake and editor state
+/CMakeUserPresets.json
+/.vscode/*.local.json
+/.idea/
+*.code-workspace
+
+# Local agent configuration
+/.agents/
+/.codex/
+
+# Secrets and credentials
+.env
+.env.*
+*.pem
+credentials*.json
+
+# Common editor and OS files
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

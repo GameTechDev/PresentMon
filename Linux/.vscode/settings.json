@@ -1,0 +1,34 @@
+{
+	// Cursor ships cpptools with IntelliSense off (clangd in the extension pack).
+	// vcFormat enter-indent rules do not run; use clangd + format-on-type instead.
+	"[c]": {
+		"editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd",
+		"editor.formatOnType": true
+	},
+	"[cpp]": {
+		"editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd",
+		"editor.formatOnType": true
+	},
+	"C_Cpp.intelliSenseEngine": "disabled",
+	"C_Cpp.formatting": "clangFormat",
+	"C_Cpp.clang_format_style": "file",
+	"C_Cpp.clang_format_fallbackStyle": "LLVM",
+	"C_Cpp.vcFormat.indent.namespaceContents": false,
+	// Reduce inotify load during CMake builds and live validation (SSH remote Cursor).
+	"files.watcherExclude": {
+		"**/.git/**": true,
+		"**/.cache/**": true,
+		"**/build/**": true,
+		"**/build-*/**": true,
+		"**/cmake-build-*/**": true,
+		"**/out/**": true,
+		"**/_deps/**": true,
+		"**/vcpkg_installed/**": true,
+		"**/CMakeFiles/**": true,
+		"**/GravityMark/**": true,
+		"**/validation-artifacts/**": true,
+		"**/dist/**": true,
+		"**/Testing/**": true,
+		"**/test-output/**": true
+	}
+}

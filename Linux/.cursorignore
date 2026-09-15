@@ -1,0 +1,7 @@
+.cache/
+dist/
+.git/
+build/
+validation-artifacts/
+Testing/
+GravityMark/

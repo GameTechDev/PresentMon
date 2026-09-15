@@ -1,0 +1,21 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: MIT
+
+#pragma once
+
+namespace pmon::lin::util {
+
+inline constexpr const char* kPresentMonVersionFull = "@PMON_VERSION_FULL@";
+inline constexpr const char* kPresentMonVersionBase = "@PMON_VERSION_BASE@";
+inline constexpr const char* kPresentMonVersionPrerelease = "@PMON_VERSION_PRERELEASE@";
+inline constexpr const char* kPresentMonGitSha = "@PMON_GIT_SHA@";
+inline constexpr const char* kPresentMonGitDirty = "@PMON_GIT_DIRTY@";
+inline constexpr const char* kPresentMonBuildTimestampUtc = "@PMON_BUILD_TIMESTAMP_UTC@";
+inline constexpr const char* kPresentMonCompilerId = "@PMON_COMPILER_ID@";
+inline constexpr const char* kPresentMonBuildType = "@CMAKE_BUILD_TYPE@";
+inline constexpr const char* kPresentMonTargetTriplet = "@PMON_TARGET_TRIPLET@";
+
+/// Multi-line text for `--version` / `-V`.
+[[nodiscard]] const char* FormatVersionOutput();
+
+} // namespace pmon::lin::util

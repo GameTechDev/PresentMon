@@ -1,0 +1,26 @@
+CompileFlags:
+  CompilationDatabase: build/clang-debug
+
+Diagnostics:
+  UnusedIncludes: Strict
+  MissingIncludes: None
+
+---
+# Internal Measurement headers are not compilation units; clangd often picks a
+# provider .cpp that lacks pmon_msr_core / pmon_msr_internal include paths.
+# -I paths below are relative to build/clang-debug (compilation database dir).
+If:
+  PathMatch: PresentMon/libs/Measurement/src/.*\.(h|hpp)$
+CompileFlags:
+  Add:
+    - -I../../PresentMon/libs/CommonUtilities/include
+    - -I../../PresentMon/libs/Measurement/include
+    - -I../../PresentMon/libs/Measurement/src
+    - -I../../PresentMon/libs/Measurement/Providers/Common/src
+    - -I../../PresentMon/libs/Measurement/Providers/ProcProvider/src
+    - -I../../PresentMon/libs/Measurement/Providers/IntelRaplProvider/src
+    - -I../../PresentMon/libs/Measurement/Providers/IntelFdinfoProvider/src
+    - -I../../PresentMon/libs/Measurement/Providers/IntelHwmonProvider/src
+    - -I../../PresentMon/libs/Measurement/Providers/DerivedCore/src
+    - -I../../PresentMon/libs/Measurement/Providers/DeviceMetadataProvider/src
+    - -I../../PresentMon/libs/Measurement/Providers/VulkanLayerProvider/src
