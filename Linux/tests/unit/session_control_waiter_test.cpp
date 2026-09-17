@@ -11,7 +11,7 @@
 namespace cap = pmon::lin::ses::cap;
 namespace chro = std::chrono;
 
-TEST_CASE("SessionControlWaiter delivers SegmentBoundary", "[unit][session]")
+TEST_CASE("SessionControlWaiter delivers SegmentBoundary", "[unit][ci][session]")
 {
 	cap::SessionControlWaiter wait;
 	std::thread signalThread([&wait] {
@@ -23,7 +23,7 @@ TEST_CASE("SessionControlWaiter delivers SegmentBoundary", "[unit][session]")
 	REQUIRE(event == cap::CaptureControlEvent::SegmentBoundary);
 }
 
-TEST_CASE("SessionControlWaiter prioritizes terminate over segment boundary", "[unit][session]")
+TEST_CASE("SessionControlWaiter prioritizes terminate over segment boundary", "[unit][ci][session]")
 {
 	cap::SessionControlWaiter wait;
 	wait.RequestSegmentBoundary();
@@ -34,7 +34,7 @@ TEST_CASE("SessionControlWaiter prioritizes terminate over segment boundary", "[
 	REQUIRE(second == cap::CaptureControlEvent::SegmentBoundary);
 }
 
-TEST_CASE("SessionControlWaiter ResetEpisodeFlags clears episode bits not shutdown", "[unit][session]")
+TEST_CASE("SessionControlWaiter ResetEpisodeFlags clears episode bits not shutdown", "[unit][ci][session]")
 {
 	cap::SessionControlWaiter wait;
 	wait.RequestShutdown();

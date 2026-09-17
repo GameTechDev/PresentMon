@@ -5,7 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-TEST_CASE("IsSteamClientExePath recognizes steam binary basename", "[unit][steam]")
+TEST_CASE("IsSteamClientExePath recognizes steam binary basename", "[unit][ci][steam]")
 {
 	SECTION("posix paths")
 	{

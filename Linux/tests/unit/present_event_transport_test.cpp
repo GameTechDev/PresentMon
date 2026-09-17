@@ -19,7 +19,7 @@
 
 namespace vkp = pmon::lin::vkp;
 
-TEST_CASE("abstract event socket spec format", "[unit]")
+TEST_CASE("abstract event socket spec format", "[unit][ci]")
 {
 	const std::string spec = vkp::GenerateAbstractEventSocketSpec();
 	REQUIRE(spec.starts_with('@'));
@@ -32,7 +32,7 @@ TEST_CASE("abstract event socket spec format", "[unit]")
 	REQUIRE(afterPrefix.substr(0, saltSlash) == std::to_string(getpid()));
 }
 
-TEST_CASE("abstract Vulkan capture event round trip", "[unit]")
+TEST_CASE("abstract Vulkan capture event round trip", "[unit][ci]")
 {
 	std::string error;
 	auto listenerOpt = vkp::VulkanEventListener::Create(error);

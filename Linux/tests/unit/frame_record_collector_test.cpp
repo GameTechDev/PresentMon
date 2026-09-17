@@ -65,8 +65,7 @@ agg::FrameRecordCollector MakeCollector(std::unordered_map<std::uint32_t, std::s
 }
 } // namespace
 
-TEST_CASE("FrameRecordCollector correlates present start and time-in-present without end stream",
-		  "[unit][frame_record]")
+TEST_CASE("FrameRecordCollector correlates present start and time-in-present without end stream", "[unit][ci][frame_record]")
 {
 	std::unordered_map<std::uint32_t, std::string> idMap{
 		{1, "#present_start_ms"},
@@ -89,7 +88,7 @@ TEST_CASE("FrameRecordCollector correlates present start and time-in-present wit
 	REQUIRE(agg::FrameFieldScalar(record, msr::StreamId{3}) == Catch::Approx(0.1));
 }
 
-TEST_CASE("FrameRecordCollector correlates present measurement triplets", "[unit][frame_record]")
+TEST_CASE("FrameRecordCollector correlates present measurement triplets", "[unit][ci][frame_record]")
 {
 	std::unordered_map<std::uint32_t, std::string> idMap{
 		{1, "#present_start_ms"},
@@ -114,7 +113,7 @@ TEST_CASE("FrameRecordCollector correlates present measurement triplets", "[unit
 	REQUIRE(agg::FrameFieldScalar(record, msr::StreamId{3}) == Catch::Approx(0.1));
 }
 
-TEST_CASE("FrameRecordCollector finalizes when swapchain arrives before present end", "[unit][frame_record]")
+TEST_CASE("FrameRecordCollector finalizes when swapchain arrives before present end", "[unit][ci][frame_record]")
 {
 	std::unordered_map<std::uint32_t, std::string> idMap{
 		{1, "#present_start_ms"},
@@ -137,7 +136,7 @@ TEST_CASE("FrameRecordCollector finalizes when swapchain arrives before present 
 	REQUIRE(agg::FrameFieldU64(collector.Records()[0], msr::StreamId{4}) == 0xDEFULL);
 }
 
-TEST_CASE("FrameRecordCollector pairs interleaved frames by group id", "[unit][frame_record]")
+TEST_CASE("FrameRecordCollector pairs interleaved frames by group id", "[unit][ci][frame_record]")
 {
 	std::unordered_map<std::uint32_t, std::string> idMap{
 		{1, "#present_start_ms"},
@@ -163,7 +162,7 @@ TEST_CASE("FrameRecordCollector pairs interleaved frames by group id", "[unit][f
 			Catch::Approx(2.5));
 }
 
-TEST_CASE("FrameRecordCollector merges frame fields within one group", "[unit][frame_record]")
+TEST_CASE("FrameRecordCollector merges frame fields within one group", "[unit][ci][frame_record]")
 {
 	std::unordered_map<std::uint32_t, std::string> idMap{
 		{1, "#present_start_ms"},
@@ -188,7 +187,7 @@ TEST_CASE("FrameRecordCollector merges frame fields within one group", "[unit][f
 	REQUIRE(agg::FrameFieldU64(record, msr::StreamId{4}) == 0xABCULL);
 }
 
-TEST_CASE("FrameRecordCollector accrues telemetry while frame recording disabled", "[unit][frame_record]")
+TEST_CASE("FrameRecordCollector accrues telemetry while frame recording disabled", "[unit][ci][frame_record]")
 {
 	std::unordered_map<std::uint32_t, std::string> idMap{
 		{1, "#present_start_ms"},
@@ -214,7 +213,7 @@ TEST_CASE("FrameRecordCollector accrues telemetry while frame recording disabled
 			Catch::Approx(42.0));
 }
 
-TEST_CASE("FrameRecordCollector keeps hold-last metrics distinct per stream id", "[unit][frame_record]")
+TEST_CASE("FrameRecordCollector keeps hold-last metrics distinct per stream id", "[unit][ci][frame_record]")
 {
 	std::unordered_map<std::uint32_t, std::string> idMap{
 		{1, "#present_start_ms"},
@@ -243,7 +242,7 @@ TEST_CASE("FrameRecordCollector keeps hold-last metrics distinct per stream id",
 			Catch::Approx(70.0));
 }
 
-TEST_CASE("FrameRecordCollector ClearFrameRecordingState retains associated metrics", "[unit][frame_record]")
+TEST_CASE("FrameRecordCollector ClearFrameRecordingState retains associated metrics", "[unit][ci][frame_record]")
 {
 	std::unordered_map<std::uint32_t, std::string> idMap{
 		{10, "#cpu_util_percent"},

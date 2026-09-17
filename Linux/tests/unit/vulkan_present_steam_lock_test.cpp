@@ -10,7 +10,7 @@
 
 namespace vkp = pmon::lin::vkp;
 
-TEST_CASE("Vulkan capture host present-based lock uses first qualifying present", "[unit][vulkan][present-lock]")
+TEST_CASE("Vulkan capture host present-based lock uses first qualifying present", "[unit][ci][vulkan][present-lock]")
 {
 	vkp::VulkanCaptureHost host;
 	host.SetPresentBasedWorkloadLock(true);
@@ -34,7 +34,7 @@ TEST_CASE("Vulkan capture host present-based lock uses first qualifying present"
 	REQUIRE(*host.LockedPresenterPid() == 7777);
 }
 
-TEST_CASE("Vulkan capture host clear workload lock resets presenter", "[unit][vulkan][present-lock]")
+TEST_CASE("Vulkan capture host clear workload lock resets presenter", "[unit][ci][vulkan][present-lock]")
 {
 	vkp::VulkanCaptureHost host;
 	host.SetPresentBasedWorkloadLock(true);

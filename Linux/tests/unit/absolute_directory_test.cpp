@@ -12,7 +12,7 @@ namespace fs = std::filesystem;
 
 namespace ses = pmon::lin::ses;
 
-TEST_CASE("ResolveAbsoluteDirectory turns relative paths into absolute", "[unit]")
+TEST_CASE("ResolveAbsoluteDirectory turns relative paths into absolute", "[unit][ci]")
 {
 	const fs::path cwd = fs::current_path();
 	const std::string relative = "build";
@@ -34,7 +34,7 @@ TEST_CASE("ResolveDefaultLayerDirectory appends vklayer to executable directory"
 	REQUIRE(fs::path(layerDir).parent_path().string() == exeDir);
 }
 
-TEST_CASE("ResolveAbsoluteDirectory preserves absolute paths", "[unit]")
+TEST_CASE("ResolveAbsoluteDirectory preserves absolute paths", "[unit][ci]")
 {
 	const fs::path tmp = fs::temp_directory_path() / "pmon_layer_abs_test";
 	fs::create_directories(tmp);

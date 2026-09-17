@@ -1,0 +1,78 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: MIT
+
+# Build the PresentMon Linux product under Linux/ (Clang + CMake presets).
+name: Linux build
+
+on:
+  push:
+    branches:
+      - pmon-linux
+    paths:
+      - "Linux/**"
+      - ".github/workflows/linux-build.yml"
+  pull_request:
+    branches:
+      - pmon-linux
+    paths:
+      - "Linux/**"
+      - ".github/workflows/linux-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: linux-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: Linux
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Default /usr/bin/clang++ on the runner is too old for -Wmissing-designated-field-initializers.
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-19 \
+            cmake \
+            ninja-build \
+            libvulkan-dev
+
+      - name: Configure (clang-release preset)
+        run: cmake --preset clang-release -DCMAKE_CXX_COMPILER=clang++-19
+
+      - name: Build
+        run: cmake --build --preset clang-release -j "$(nproc)"
+
+      - name: Unit tests (CI tag)
+        id: ci_unit_tests
+        run: ./scripts/run-ci-unit-tests.sh --preset clang-release --junit-dir build/clang-release/ci-junit
+
+      # `defaults.run.working-directory` applies only to `run:` steps; `uses:` actions
+      # resolve paths from the repository root, so JUnit output lives under Linux/.
+      - name: Publish unit test results (JUnit)
+        uses: dorny/test-reporter@v1.9.1
+        if: success() || failure()
+        with:
+          name: CI unit tests (Catch [ci])
+          path: Linux/build/clang-release/ci-junit/*.xml
+          reporter: java-junit
+          fail-on-error: true
+
+      - name: Upload CI unit test JUnit artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-unit-test-junit-${{ github.run_id }}
+          path: Linux/build/clang-release/ci-junit/
+          if-no-files-found: warn

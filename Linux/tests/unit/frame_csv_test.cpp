@@ -74,7 +74,7 @@ void AddMinimalFrameExportCatalog_(rpt::CaptureSegmentFramePackage& framePackage
 }
 } // namespace
 
-TEST_CASE("frame csv lists monotonic presentation timestamps in order", "[unit]")
+TEST_CASE("frame csv lists monotonic presentation timestamps in order", "[unit][ci]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.sessionStartNs = 0;
@@ -104,7 +104,7 @@ TEST_CASE("frame csv lists monotonic presentation timestamps in order", "[unit]"
 	REQUIRE(csv.contains("1.500"));
 }
 
-TEST_CASE("frame csv normalizes timestamps to capture session start", "[unit]")
+TEST_CASE("frame csv normalizes timestamps to capture session start", "[unit][ci]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.sessionStartNs = 5'000'000'000ULL;
@@ -127,7 +127,7 @@ TEST_CASE("frame csv normalizes timestamps to capture session start", "[unit]")
 	REQUIRE(csv.contains("1500.000"));
 }
 
-TEST_CASE("frame csv includes session GPU device name column", "[unit]")
+TEST_CASE("frame csv includes session GPU device name column", "[unit][ci]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.sessionStartNs = 0;
@@ -146,7 +146,7 @@ TEST_CASE("frame csv includes session GPU device name column", "[unit]")
 	REQUIRE(csv.contains("Intel Arc Graphics"));
 }
 
-TEST_CASE("frame csv is omitted when capture failed", "[unit]")
+TEST_CASE("frame csv is omitted when capture failed", "[unit][ci]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.errorMessage = "fork failed";

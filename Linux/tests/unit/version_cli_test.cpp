@@ -67,7 +67,7 @@ struct CommandResult
 CommandResult RunPresentMonVersion() { return RunCommand({PMON_PRESENTMON_EXE, "--version"}); }
 } // namespace
 
-TEST_CASE("presentmon --version exits zero with version metadata", "[unit][cli][version]")
+TEST_CASE("presentmon --version exits zero with version metadata", "[unit][ci][cli][version]")
 {
 	const CommandResult run = RunPresentMonVersion();
 	REQUIRE(run.exitCode == 0);
@@ -79,7 +79,7 @@ TEST_CASE("presentmon --version exits zero with version metadata", "[unit][cli][
 	REQUIRE(run.combinedOutput.find("target:") != std::string::npos);
 }
 
-TEST_CASE("presentmon -V matches --version", "[unit][cli][version]")
+TEST_CASE("presentmon -V matches --version", "[unit][ci][cli][version]")
 {
 	const CommandResult longFlag = RunPresentMonVersion();
 	const CommandResult shortFlag = RunCommand({PMON_PRESENTMON_EXE, "-V"});

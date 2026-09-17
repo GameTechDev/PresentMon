@@ -16,7 +16,7 @@ namespace msr = pmon::lin::msr;
 namespace pcom = pmon::lin::pcom;
 namespace rpt = pmon::lin::rpt;
 
-TEST_CASE("FormatTelemetrySummaryCsv emits catalog metric rows", "[unit][isolated][reporting]")
+TEST_CASE("FormatTelemetrySummaryCsv emits catalog metric rows", "[unit][ci][isolated][reporting]")
 {
 	agg::SegmentSummary summary{};
 	agg::StreamStats cpuStats{};
@@ -32,7 +32,7 @@ TEST_CASE("FormatTelemetrySummaryCsv emits catalog metric rows", "[unit][isolate
 	REQUIRE(csv.contains("#cpu_util_percent"));
 }
 
-TEST_CASE("FormatTelemetrySummaryCsv converts byte metrics to gib", "[unit][isolated][reporting]")
+TEST_CASE("FormatTelemetrySummaryCsv converts byte metrics to gib", "[unit][ci][isolated][reporting]")
 {
 	agg::SegmentSummary summary{};
 	agg::StreamStats vramStats{};

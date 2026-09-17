@@ -37,7 +37,7 @@ void TouchDir(const std::filesystem::path& path) { std::filesystem::create_direc
 }
 } // namespace
 
-TEST_CASE("xe gt discover finds act_freq under tile0 gt with rcs engine", "[unit][telemetry][xe_gt]")
+TEST_CASE("xe gt discover finds act_freq under tile0 gt with rcs engine", "[unit][ci][telemetry][xe_gt]")
 {
 	const auto drmRoot = TempDrmRoot();
 	const auto tile0 = drmRoot / "renderD128" / "device" / "tile0";
@@ -73,7 +73,7 @@ TEST_CASE("xe gt discover finds act_freq under tile0 gt with rcs engine", "[unit
 	REQUIRE(*path == *manualPath);
 }
 
-TEST_CASE("xe gt discover skips gt without rcs engine", "[unit][telemetry][xe_gt]")
+TEST_CASE("xe gt discover skips gt without rcs engine", "[unit][ci][telemetry][xe_gt]")
 {
 	const auto drmRoot = TempDrmRoot();
 	const auto gtRoot = drmRoot / "renderD128" / "device" / "tile0" / "gt1";

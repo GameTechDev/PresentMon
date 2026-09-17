@@ -51,3 +51,10 @@ pmon_isolated_fixture(stream_provider_bootstrap presentmon_isolated_stream_provi
     ${PMON_PRODUCT_ROOT}/libs/Measurement/src/StreamEventIds.cpp
   LINK_LIBRARIES spdlog::spdlog pmon_common_utilities
 )
+
+pmon_isolated_fixture(workload_autokill presentmon_isolated_workload_autokill_test
+  NO_MEASUREMENT_LINK
+  UUT_SOURCES ${PMON_SESSION_SRC_DIR}/WorkloadAutokill.cpp
+  LINK_LIBRARIES spdlog::spdlog
+)
+target_include_directories(presentmon_isolated_workload_autokill_test PRIVATE ${PMON_SESSION_SRC_DIR})

@@ -8,14 +8,10 @@
 #include "ReusableTextFile.h"
 
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string>
 
 namespace pmon::lin::pcom {
-/// Injectable readability check for RAPL sysfs paths (tests may stub).
-using RaplPathReadable = std::function<bool(const std::string& energyPath)>;
-
 /// Finds the first readable Intel RAPL package energy_uj sysfs node under intelRaplRoot.
 [[nodiscard]] std::optional<std::string> DiscoverIntelRaplPackageEnergyPath(
 	const std::string& intelRaplRoot = "/sys/class/powercap/intel-rapl",

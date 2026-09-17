@@ -67,7 +67,7 @@ msr::ResolvedStreamBinding MakeBinding()
 }
 } // namespace
 
-TEST_CASE("StreamProviderBase ImmediateSample polls once at activation", "[unit][stream_provider_bootstrap]")
+TEST_CASE("StreamProviderBase ImmediateSample polls once at activation", "[unit][ci][stream_provider_bootstrap]")
 {
 	msr::PollScheduler scheduler;
 	TestPollProvider provider(scheduler);
@@ -78,8 +78,7 @@ TEST_CASE("StreamProviderBase ImmediateSample polls once at activation", "[unit]
 	provider.DeactivateAllBindings();
 }
 
-TEST_CASE("StreamProviderBase DeltaFastPollSequence runs fast polls then restores period",
-		  "[unit][stream_provider_bootstrap]")
+TEST_CASE("StreamProviderBase DeltaFastPollSequence runs fast polls then restores period", "[unit][ci][stream_provider_bootstrap]")
 {
 	msr::PollScheduler scheduler;
 	TestPollProvider provider(scheduler);

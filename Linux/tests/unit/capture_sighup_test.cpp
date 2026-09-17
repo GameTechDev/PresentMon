@@ -25,7 +25,7 @@ void TerminatePresentMonChild(const pid_t child)
 }
 } // namespace
 
-TEST_CASE("SIGHUP in direct mode does not stop capture session early", "[unit][capture]")
+TEST_CASE("SIGHUP in direct mode does not stop capture session early", "[unit][ci][capture]")
 {
 	const pid_t child = fork();
 	REQUIRE(child >= 0);

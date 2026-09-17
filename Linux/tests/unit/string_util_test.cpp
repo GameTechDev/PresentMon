@@ -7,7 +7,7 @@
 
 namespace util = pmon::lin::util;
 
-TEST_CASE("EqualsIgnoreCase compares ASCII case-insensitively", "[unit][util]")
+TEST_CASE("EqualsIgnoreCase compares ASCII case-insensitively", "[unit][ci][util]")
 {
 	REQUIRE(util::EqualsIgnoreCase("stderr", "STDERR"));
 	REQUIRE(util::EqualsIgnoreCase("Trace", "trace"));
@@ -15,7 +15,7 @@ TEST_CASE("EqualsIgnoreCase compares ASCII case-insensitively", "[unit][util]")
 	REQUIRE_FALSE(util::EqualsIgnoreCase("abc", "abcd"));
 }
 
-TEST_CASE("Trim removes leading and trailing whitespace", "[unit][util]")
+TEST_CASE("Trim removes leading and trailing whitespace", "[unit][ci][util]")
 {
 	REQUIRE(util::Trim("  hello  ") == "hello");
 	REQUIRE(util::Trim("\t\nvalue\r\n") == "value");

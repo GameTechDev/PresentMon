@@ -8,7 +8,7 @@
 
 namespace msr = pmon::lin::msr;
 
-TEST_CASE("StreamRegistry indexes upstream ids for derived outputs", "[unit][measurement]")
+TEST_CASE("StreamRegistry indexes upstream ids for derived outputs", "[unit][ci][measurement]")
 {
 	msr::StreamRegistry registry;
 	const std::string presentStart = "#present_start_ms";

@@ -207,7 +207,7 @@ void ResolveImpl(msr::StreamCoordinatorImpl& impl, std::vector<std::unique_ptr<m
 }
 } // namespace
 
-TEST_CASE("StreamCoordinator passes logical devices to derived discovery", "[unit][measurement]")
+TEST_CASE("StreamCoordinator passes logical devices to derived discovery", "[unit][ci][measurement]")
 {
 	msr::StreamCoordinatorImpl impl;
 	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
@@ -230,7 +230,7 @@ TEST_CASE("StreamCoordinator passes logical devices to derived discovery", "[uni
 	REQUIRE(primaryRow->logicalDeviceId == derivedRow->logicalDeviceId);
 }
 
-TEST_CASE("StreamCoordinator derived discovery sees no GPUs when primaries register none", "[unit][measurement]")
+TEST_CASE("StreamCoordinator derived discovery sees no GPUs when primaries register none", "[unit][ci][measurement]")
 {
 	msr::StreamCoordinatorImpl impl;
 	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
@@ -243,8 +243,7 @@ TEST_CASE("StreamCoordinator derived discovery sees no GPUs when primaries regis
 	REQUIRE(pmon::lin::test::FindCatalogLeaf(impl.GetStreamCatalog(), kDerivedGpuCatalogId) == std::nullopt);
 }
 
-TEST_CASE("StreamCoordinator exposes derived metrics when primaries split across merge-equivalent fingerprints",
-		  "[unit][measurement]")
+TEST_CASE("StreamCoordinator exposes derived metrics when primaries split across merge-equivalent fingerprints", "[unit][ci][measurement]")
 {
 	msr::StreamCoordinatorImpl impl;
 	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
@@ -254,8 +253,7 @@ TEST_CASE("StreamCoordinator exposes derived metrics when primaries split across
 	REQUIRE(pmon::lin::test::FindCatalogLeaf(impl.GetStreamCatalog(), "unit.test.derived.split").has_value());
 }
 
-TEST_CASE("StreamCoordinator tier-2 omits derived GPU catalogs when upstream primaries are incomplete",
-		  "[unit][measurement]")
+TEST_CASE("StreamCoordinator tier-2 omits derived GPU catalogs when upstream primaries are incomplete", "[unit][ci][measurement]")
 {
 	msr::StreamCoordinatorImpl impl;
 	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;

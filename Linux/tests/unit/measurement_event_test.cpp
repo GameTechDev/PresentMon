@@ -12,7 +12,7 @@
 
 namespace msr = pmon::lin::msr;
 
-TEST_CASE("StreamPayloadAsDouble converts numeric variant members", "[unit][measurement]")
+TEST_CASE("StreamPayloadAsDouble converts numeric variant members", "[unit][ci][measurement]")
 {
 	REQUIRE(msr::StreamPayloadAsDouble(msr::StreamPayload{std::in_place_type<double>, 3.5}) == 3.5);
 	REQUIRE(msr::StreamPayloadAsDouble(msr::StreamPayload{std::in_place_type<std::uint64_t>, 100}) == 100.0);
@@ -22,7 +22,7 @@ TEST_CASE("StreamPayloadAsDouble converts numeric variant members", "[unit][meas
 		msr::StreamPayloadAsDouble(msr::StreamPayload{std::in_place_type<std::string>, "x"}).has_value());
 }
 
-TEST_CASE("Stream event ids are monotonic within a session", "[unit][measurement]")
+TEST_CASE("Stream event ids are monotonic within a session", "[unit][ci][measurement]")
 {
 	msr::ResetStreamEventIdSequence();
 	const msr::EventId first = msr::AllocateStreamEventId();
@@ -31,7 +31,7 @@ TEST_CASE("Stream event ids are monotonic within a session", "[unit][measurement
 	REQUIRE(second.value == 2);
 }
 
-TEST_CASE("Activity ids are monotonic within a session", "[unit][measurement]")
+TEST_CASE("Activity ids are monotonic within a session", "[unit][ci][measurement]")
 {
 	msr::ResetActivityIdSequence();
 	const msr::ActivityId first = msr::AllocateActivityId();
@@ -40,7 +40,7 @@ TEST_CASE("Activity ids are monotonic within a session", "[unit][measurement]")
 	REQUIRE(second.value == 2);
 }
 
-TEST_CASE("StreamId and ProviderDeviceId are distinct strong types", "[unit][measurement]")
+TEST_CASE("StreamId and ProviderDeviceId are distinct strong types", "[unit][ci][measurement]")
 {
 	const msr::ProviderDeviceId provider{7};
 	const msr::StreamId stream{7};

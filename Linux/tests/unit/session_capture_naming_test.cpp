@@ -10,20 +10,20 @@
 
 namespace ses = pmon::lin::ses;
 
-TEST_CASE("ResolveSteamCaptureFileStem uses steam app name and timestamp", "[unit][session]")
+TEST_CASE("ResolveSteamCaptureFileStem uses steam app name and timestamp", "[unit][ci][session]")
 {
 	ses::SteamCaptureNamingInput input{};
 	input.steamAppName = "Counter-Strike 2";
 	REQUIRE(ses::ResolveSteamCaptureFileStem(input, "20260813184631") == "Counter-Strike 2_20260813184631");
 }
 
-TEST_CASE("ResolveSteamCaptureFileStem falls back to steam prefix without app name", "[unit][session]")
+TEST_CASE("ResolveSteamCaptureFileStem falls back to steam prefix without app name", "[unit][ci][session]")
 {
 	ses::SteamCaptureNamingInput input{};
 	REQUIRE(ses::ResolveSteamCaptureFileStem(input, "20260813184631") == "steam_20260813184631");
 }
 
-TEST_CASE("FormatCaptureTimestampYmdHms is fourteen digit local time", "[unit][session]")
+TEST_CASE("FormatCaptureTimestampYmdHms is fourteen digit local time", "[unit][ci][session]")
 {
 	using Clock = std::chrono::system_clock;
 	const Clock::time_point fixed = Clock::from_time_t(1'700'000'000);
@@ -34,7 +34,7 @@ TEST_CASE("FormatCaptureTimestampYmdHms is fourteen digit local time", "[unit][s
 	}
 }
 
-TEST_CASE("ResolveSteamCaptureOutputBase places stem under outname directory", "[unit][session]")
+TEST_CASE("ResolveSteamCaptureOutputBase places stem under outname directory", "[unit][ci][session]")
 {
 	ses::SteamCaptureNamingInput input{};
 	input.steamAppName = "Game";

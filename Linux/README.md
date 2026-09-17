@@ -139,6 +139,7 @@ If RAPL is present but unreadable, the capture summary line `cpu_power_w: unavai
 
 ## Tests
 
+- **CI (GitHub Actions):** On push or pull request targeting branch **`pmon-linux`** (when `Linux/**` changes), workflow [Linux build](../.github/workflows/linux-build.yml) runs `clang-release` build plus portable unit tests (`./scripts/run-ci-unit-tests.sh`, Catch tag `[ci]`). Full local unit suite is broader than CI.
 - **Unit:** `ctest --preset clang-debug -L unit` (or run `presentmon_linux_unit_tests`)
 - **Integration (GravityMark / vkcube):** unpack presenter to `./GravityMark` (or set `GRAVITYMARK_DIR`), install **vulkan-tools** for optional vkcube smoke via `scripts/run-vkcube-presenter.sh`, then `./scripts/run-integration-tests.sh` (defaults to `build/clang-debug`; or `--preset clang-debug` / `--build-dir build/clang-debug`). The script attaches the logged-in user's Wayland/X11 session when `DISPLAY`/`WAYLAND_DISPLAY` are unset (e.g. SSH). You can still `source ./scripts/graphical-session-env.sh` manually before other commands.
 

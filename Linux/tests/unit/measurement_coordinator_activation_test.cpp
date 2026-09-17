@@ -62,7 +62,7 @@ private:
 };
 } // namespace
 
-TEST_CASE("StreamCoordinator activates subset of resolved measurements", "[unit][measurement]")
+TEST_CASE("StreamCoordinator activates subset of resolved measurements", "[unit][ci][measurement]")
 {
 	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
 	auto stub = std::make_unique<StubProvider>("stub_proc");
@@ -119,7 +119,7 @@ public:
 	void DeactivateAllBindings() override {}
 };
 
-TEST_CASE("StreamCatalog lists unavailable primaries without registry streamId", "[unit][measurement]")
+TEST_CASE("StreamCatalog lists unavailable primaries without registry streamId", "[unit][ci][measurement]")
 {
 	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
 	providers.push_back(std::make_unique<UnavailableStubProvider>());
@@ -186,7 +186,7 @@ private:
 };
 } // namespace
 
-TEST_CASE("StreamCoordinator activates only subscribed logical device bindings", "[unit][measurement]")
+TEST_CASE("StreamCoordinator activates only subscribed logical device bindings", "[unit][ci][measurement]")
 {
 	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
 	auto stub = std::make_unique<DualGpuActivateStub>();

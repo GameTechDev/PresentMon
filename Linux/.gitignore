@@ -26,12 +26,10 @@ build.ninja
 *.exe
 
 # Local validation captures
-/validation-artifacts/*
-!/validation-artifacts/.gitkeep
+/validation-artifacts/
 
 # Release packages (see scripts/deploy-presentmon.sh)
-/dist/*
-!/dist/.gitkeep
+/dist/
 
 # CTest, profiling, and runtime output
 Testing/

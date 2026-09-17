@@ -7,7 +7,7 @@
 
 namespace msr = pmon::lin::msr;
 
-TEST_CASE("DeviceFingerprint graphics adapter stores pci bdf", "[unit][measurement]")
+TEST_CASE("DeviceFingerprint graphics adapter stores pci bdf", "[unit][ci][measurement]")
 {
 	const msr::DeviceFingerprint fp = msr::DeviceFingerprint::GraphicsAdapter("0000:03:00.0", "Intel GPU");
 	REQUIRE(fp.pciBdf.has_value());

@@ -1,10 +1,12 @@
 // Copyright (C) 2026 Intel Corporation
 // SPDX-License-Identifier: MIT
 
+#include "IStreamProvider.h"
+
 #include <Measurement/StreamCatalog.h>
+#include <Measurement/StreamCoordinator.h>
 #include <Session/SessionActivation.h>
 #include <Session/SessionLoadout.h>
-#include <Measurement/StreamCoordinator.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -15,6 +17,10 @@ namespace msr = pmon::lin::msr;
 namespace ses = pmon::lin::ses;
 
 namespace {
+[[nodiscard]] msr::StreamCoordinator EmptyCoordinatorForFrameExport()
+{
+	return msr::StreamCoordinator(std::vector<std::unique_ptr<msr::IStreamProvider>>{});
+}
 [[nodiscard]] msr::CatalogStreamEntry GpuUtilLeaf(const msr::StreamId streamId)
 {
 	return msr::CatalogStreamEntry{.catalogId = "#gpu_util_percent",
@@ -36,7 +42,7 @@ namespace {
 }
 } // namespace
 
-TEST_CASE("BuildFrameExportColumns emits one column per subscribed stream id", "[unit][session]")
+TEST_CASE("BuildFrameExportColumns emits one column per subscribed stream id", "[unit][ci][session]")
 {
 	const msr::LogicalDeviceId gpuA{1};
 	const msr::LogicalDeviceId gpuB{2};
@@ -45,10 +51,10 @@ TEST_CASE("BuildFrameExportColumns emits one column per subscribed stream id", "
 		{.catalogId = "#gpu_util_percent", .logicalDeviceId = gpuA},
 		{.catalogId = "#gpu_util_percent", .logicalDeviceId = gpuB},
 	};
-	const auto coordinator = msr::StreamCoordinator::CreateWithCoreProviders();
+	const msr::StreamCoordinator coordinator = EmptyCoordinatorForFrameExport();
 
 	const std::vector<ses::SessionLoadout::FrameExportColumn> exportColumns =
-		ses::BuildFrameExportColumns(catalog, loadout, std::nullopt, *coordinator);
+		ses::BuildFrameExportColumns(catalog, loadout, std::nullopt, coordinator);
 	REQUIRE(exportColumns.size() == 2);
 	std::set<std::uint32_t> streamValues;
 	for (const ses::SessionLoadout::FrameExportColumn& column : exportColumns) {
@@ -58,7 +64,7 @@ TEST_CASE("BuildFrameExportColumns emits one column per subscribed stream id", "
 	REQUIRE(streamValues == std::set<std::uint32_t>{10, 11});
 }
 
-TEST_CASE("BuildFrameExportColumns default omits static columns without queryable values", "[unit][session]")
+TEST_CASE("BuildFrameExportColumns default omits static columns without queryable values", "[unit][ci][session]")
 {
 	msr::StreamCatalog catalog;
 	catalog.global.push_back({.catalogId = "#steam_app_id",
@@ -67,15 +73,15 @@ TEST_CASE("BuildFrameExportColumns default omits static columns without queryabl
 							  .delivery = msr::StreamDelivery::Static,
 							  .streamId = msr::StreamId{40}});
 	const std::vector<ses::SessionLoadout::Entry> loadout{};
-	const auto coordinator = msr::StreamCoordinator::CreateWithCoreProviders();
+	const msr::StreamCoordinator coordinator = EmptyCoordinatorForFrameExport();
 
-	const auto defaultExport = ses::BuildFrameExportColumns(catalog, loadout, std::nullopt, *coordinator, false);
+	const auto defaultExport = ses::BuildFrameExportColumns(catalog, loadout, std::nullopt, coordinator, false);
 	for (const ses::SessionLoadout::FrameExportColumn& column : defaultExport) {
 		REQUIRE(column.leaf.catalogId != "#steam_app_id");
 	}
 }
 
-TEST_CASE("BuildFrameExportColumns all public includes unavailable streams", "[unit][session]")
+TEST_CASE("BuildFrameExportColumns all public includes unavailable streams", "[unit][ci][session]")
 {
 	const msr::LogicalDeviceId gpu{1};
 	msr::StreamCatalog catalog;
@@ -88,15 +94,15 @@ TEST_CASE("BuildFrameExportColumns all public includes unavailable streams", "[u
 	const std::vector<ses::SessionLoadout::Entry> loadout = {
 		{.catalogId = "#gpu_util_percent", .logicalDeviceId = gpu},
 	};
-	const auto coordinator = msr::StreamCoordinator::CreateWithCoreProviders();
+	const msr::StreamCoordinator coordinator = EmptyCoordinatorForFrameExport();
 
 	const std::vector<ses::SessionLoadout::FrameExportColumn> defaultExport =
-		ses::BuildFrameExportColumns(catalog, loadout, gpu, *coordinator, false);
+		ses::BuildFrameExportColumns(catalog, loadout, gpu, coordinator, false);
 	REQUIRE(defaultExport.size() == 1);
 	REQUIRE(defaultExport.front().leaf.catalogId == "#gpu_util_percent");
 
 	const std::vector<ses::SessionLoadout::FrameExportColumn> allExport =
-		ses::BuildFrameExportColumns(catalog, loadout, gpu, *coordinator, true);
+		ses::BuildFrameExportColumns(catalog, loadout, gpu, coordinator, true);
 	REQUIRE(allExport.size() == 2);
 	bool sawUnavailable = false;
 	for (const ses::SessionLoadout::FrameExportColumn& column : allExport) {
@@ -108,7 +114,7 @@ TEST_CASE("BuildFrameExportColumns all public includes unavailable streams", "[u
 	REQUIRE(sawUnavailable);
 }
 
-TEST_CASE("BuildFrameExportColumns disambiguates duplicate csv column names", "[unit][session]")
+TEST_CASE("BuildFrameExportColumns disambiguates duplicate csv column names", "[unit][ci][session]")
 {
 	const msr::LogicalDeviceId gpuA{1};
 	const msr::LogicalDeviceId gpuB{2};
@@ -117,10 +123,10 @@ TEST_CASE("BuildFrameExportColumns disambiguates duplicate csv column names", "[
 		{.catalogId = "#gpu_util_percent", .logicalDeviceId = gpuA},
 		{.catalogId = "#gpu_util_percent", .logicalDeviceId = gpuB},
 	};
-	const auto coordinator = msr::StreamCoordinator::CreateWithCoreProviders();
+	const msr::StreamCoordinator coordinator = EmptyCoordinatorForFrameExport();
 
 	const std::vector<ses::SessionLoadout::FrameExportColumn> exportColumns =
-		ses::BuildFrameExportColumns(catalog, loadout, std::nullopt, *coordinator);
+		ses::BuildFrameExportColumns(catalog, loadout, std::nullopt, coordinator);
 	REQUIRE(exportColumns.size() == 2);
 	std::size_t plainHeaders = 0;
 	std::size_t suffixedHeaders = 0;

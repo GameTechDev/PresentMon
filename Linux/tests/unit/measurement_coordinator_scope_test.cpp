@@ -42,7 +42,7 @@ private:
 };
 } // namespace
 
-TEST_CASE("StreamCoordinator activates workload-scoped streams without presenter pid", "[unit][measurement]")
+TEST_CASE("StreamCoordinator activates workload-scoped streams without presenter pid", "[unit][ci][measurement]")
 {
 	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
 	auto stub = std::make_unique<WorkloadScopeStub>();

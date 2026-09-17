@@ -55,7 +55,7 @@ StubProvider gStubProvider;
 }
 } // namespace
 
-TEST_CASE("FilterAvailableDerivedCandidates accepts derived chain to primary", "[unit][measurement]")
+TEST_CASE("FilterAvailableDerivedCandidates accepts derived chain to primary", "[unit][ci][measurement]")
 {
 	const msr::StreamRegistry primary = PrimaryRegistryWithDevicelessCatalog(kPrimary);
 
@@ -67,7 +67,7 @@ TEST_CASE("FilterAvailableDerivedCandidates accepts derived chain to primary", "
 	REQUIRE(available.size() == 2);
 }
 
-TEST_CASE("FilterAvailableDerivedCandidates rejects cyclic derived dependencies", "[unit][measurement]")
+TEST_CASE("FilterAvailableDerivedCandidates rejects cyclic derived dependencies", "[unit][ci][measurement]")
 {
 	msr::StreamRegistry primary;
 	const msr::ResolveCandidate a = MakeDerivedCandidate("unit.test.cycle.a", {"unit.test.cycle.b"});

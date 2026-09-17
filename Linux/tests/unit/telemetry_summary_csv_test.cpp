@@ -15,7 +15,7 @@ namespace agg = pmon::lin::agg;
 namespace msr = pmon::lin::msr;
 namespace rpt = pmon::lin::rpt;
 
-TEST_CASE("FormatTelemetrySummaryCsv formats stream stats from segment summary", "[unit][telemetry][reporting]")
+TEST_CASE("FormatTelemetrySummaryCsv formats stream stats from segment summary", "[unit][ci][telemetry][reporting]")
 {
 	agg::SegmentSummary summary{};
 	agg::StreamStats cpuStats{};
@@ -34,14 +34,14 @@ TEST_CASE("FormatTelemetrySummaryCsv formats stream stats from segment summary",
 	REQUIRE(csv.contains("20.000"));
 }
 
-TEST_CASE("FormatTelemetrySummaryCsv returns empty when capture failed", "[unit][telemetry][reporting]")
+TEST_CASE("FormatTelemetrySummaryCsv returns empty when capture failed", "[unit][ci][telemetry][reporting]")
 {
 	agg::SegmentSummary summary{};
 	summary.context.errorMessage = "layer missing";
 	REQUIRE(rpt::FormatTelemetrySummaryCsv(summary).empty());
 }
 
-TEST_CASE("WriteTelemetrySummaryCsv writes to stream when formatting succeeds", "[unit][telemetry][reporting]")
+TEST_CASE("WriteTelemetrySummaryCsv writes to stream when formatting succeeds", "[unit][ci][telemetry][reporting]")
 {
 	agg::SegmentSummary summary{};
 	agg::StreamStats gpuStats{};

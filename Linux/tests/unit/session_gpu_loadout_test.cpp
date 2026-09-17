@@ -35,7 +35,7 @@ namespace {
 }
 } // namespace
 
-TEST_CASE("PickSessionGpu prefers adapter with more loadout coverage", "[unit][session]")
+TEST_CASE("PickSessionGpu prefers adapter with more loadout coverage", "[unit][ci][session]")
 {
 	msr::StreamCatalog loadoutCatalog;
 	loadoutCatalog.global.push_back(EventGpuLeaf("#cpu_util_percent"));
@@ -52,7 +52,7 @@ TEST_CASE("PickSessionGpu prefers adapter with more loadout coverage", "[unit][s
 	REQUIRE(picked == gpuB);
 }
 
-TEST_CASE("ApplySessionGpuToLoadout scopes GPU catalog ids only", "[unit][session]")
+TEST_CASE("ApplySessionGpuToLoadout scopes GPU catalog ids only", "[unit][ci][session]")
 {
 	const std::vector<ses::SessionLoadout::Entry> templateLoadout = {
 		{.catalogId = "#cpu_util_percent", .periodNs = 100'000'000ULL, .logicalDeviceId = std::nullopt},

@@ -15,7 +15,7 @@ namespace rpt = pmon::lin::rpt;
 namespace msr = pmon::lin::msr;
 namespace pcom = pmon::lin::pcom;
 
-TEST_CASE("frame csv includes associated telemetry on frame rows", "[unit][telemetry]")
+TEST_CASE("frame csv includes associated telemetry on frame rows", "[unit][ci][telemetry]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.sessionStartNs = 0;

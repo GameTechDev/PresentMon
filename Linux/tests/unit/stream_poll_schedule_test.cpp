@@ -9,7 +9,7 @@
 namespace msr = pmon::lin::msr;
 namespace pcom = pmon::lin::pcom;
 
-TEST_CASE("ResolveLoadoutPollPeriodNs follows catalog poll schedule", "[unit][measurement]")
+TEST_CASE("ResolveLoadoutPollPeriodNs follows catalog poll schedule", "[unit][ci][measurement]")
 {
 	REQUIRE(msr::ResolveLoadoutPollPeriodNs(pcom::poll::kPolledTelemetry) == pcom::poll::kTelemetryPollDefaultPeriodNs);
 	REQUIRE(msr::ResolveLoadoutPollPeriodNs(pcom::poll::kEpochSecondPolled) == 1'000'000'000ULL);
@@ -17,13 +17,13 @@ TEST_CASE("ResolveLoadoutPollPeriodNs follows catalog poll schedule", "[unit][me
 	REQUIRE_FALSE(msr::ResolveLoadoutPollPeriodNs(pcom::poll::kStatic).has_value());
 }
 
-TEST_CASE("StreamUsesSubscriptionPoll matches poll mode", "[unit][measurement]")
+TEST_CASE("StreamUsesSubscriptionPoll matches poll mode", "[unit][ci][measurement]")
 {
 	REQUIRE(msr::StreamUsesSubscriptionPoll(pcom::poll::kPolledTelemetry));
 	REQUIRE_FALSE(msr::StreamUsesSubscriptionPoll(pcom::poll::kEventDriven));
 }
 
-TEST_CASE("ClampSubscriptionPollPeriodNs clamps polled streams to catalog bounds", "[unit][measurement]")
+TEST_CASE("ClampSubscriptionPollPeriodNs clamps polled streams to catalog bounds", "[unit][ci][measurement]")
 {
 	const msr::StreamPollSchedule schedule = pcom::poll::kPolledTelemetry;
 	REQUIRE(msr::ClampSubscriptionPollPeriodNs("#x", schedule, pcom::poll::kTelemetryPollDefaultPeriodNs) ==
@@ -33,7 +33,7 @@ TEST_CASE("ClampSubscriptionPollPeriodNs clamps polled streams to catalog bounds
 			pcom::poll::kTelemetryPollMaxPeriodNs);
 }
 
-TEST_CASE("ClampSubscriptionPollPeriodNs ignores period for non-polled streams", "[unit][measurement]")
+TEST_CASE("ClampSubscriptionPollPeriodNs ignores period for non-polled streams", "[unit][ci][measurement]")
 {
 	REQUIRE_FALSE(msr::ClampSubscriptionPollPeriodNs("#x", pcom::poll::kEventDriven, 100'000'000ULL).has_value());
 }

@@ -42,7 +42,7 @@ void AddMinimalExportCatalog_(rpt::CaptureSegmentFramePackage& framePackage)
 }
 } // namespace
 
-TEST_CASE("FormatFrameCsv fills telemetry columns from frame associated metrics", "[unit][isolated][reporting]")
+TEST_CASE("FormatFrameCsv fills telemetry columns from frame associated metrics", "[unit][ci][isolated][reporting]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.sessionStartNs = 0;
@@ -61,7 +61,7 @@ TEST_CASE("FormatFrameCsv fills telemetry columns from frame associated metrics"
 	REQUIRE(csv.contains("12.50"));
 }
 
-TEST_CASE("FormatFrameCsv leaves telemetry placeholders when frame metrics missing", "[unit][isolated][reporting]")
+TEST_CASE("FormatFrameCsv leaves telemetry placeholders when frame metrics missing", "[unit][ci][isolated][reporting]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.sessionStartNs = 0;

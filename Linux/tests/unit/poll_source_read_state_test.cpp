@@ -7,7 +7,7 @@
 
 namespace cap = pmon::lin::pcom;
 
-TEST_CASE("PollSourceReadState logs absence at debug by default", "[unit][telemetry]")
+TEST_CASE("PollSourceReadState logs absence at debug by default", "[unit][ci][telemetry]")
 {
 	cap::PollSourceReadState state{};
 	cap::NotePollSourceReadFailure(state, "test: optional path missing");
@@ -16,7 +16,7 @@ TEST_CASE("PollSourceReadState logs absence at debug by default", "[unit][teleme
 	REQUIRE_FALSE(state.brokenLogged);
 }
 
-TEST_CASE("PollSourceReadState escalates after established read breaks", "[unit][telemetry]")
+TEST_CASE("PollSourceReadState escalates after established read breaks", "[unit][ci][telemetry]")
 {
 	cap::PollSourceReadState state{};
 	cap::NotePollSourceReadSuccess(state);
@@ -25,7 +25,7 @@ TEST_CASE("PollSourceReadState escalates after established read breaks", "[unit]
 	cap::NotePollSourceReadFailure(state, "test: second failure suppressed");
 }
 
-TEST_CASE("PollSourceReadState resets on success after failure", "[unit][telemetry]")
+TEST_CASE("PollSourceReadState resets on success after failure", "[unit][ci][telemetry]")
 {
 	cap::PollSourceReadState state{};
 	cap::NotePollSourceReadSuccess(state);

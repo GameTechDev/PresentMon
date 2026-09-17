@@ -21,7 +21,7 @@
 
 namespace fs = std::filesystem;
 
-TEST_CASE("signal toggle writes numbered segment outputs", "[unit][capture]")
+TEST_CASE("signal toggle writes numbered segment outputs", "[unit][ci][capture]")
 {
 	const auto tmpDir = fs::temp_directory_path() / "pmon_signal_toggle_test";
 	std::error_code ec;

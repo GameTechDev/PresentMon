@@ -14,7 +14,7 @@ namespace agg = pmon::lin::agg;
 namespace msr = pmon::lin::msr;
 namespace rpt = pmon::lin::rpt;
 
-TEST_CASE("session report includes fps and present stats", "[unit]")
+TEST_CASE("session report includes fps and present stats", "[unit][ci]")
 {
 	agg::SegmentSummary summary{};
 	summary.context.segmentWallSeconds = 2.0;
@@ -41,7 +41,7 @@ TEST_CASE("session report includes fps and present stats", "[unit]")
 	REQUIRE_FALSE(text.contains("display_latency"));
 }
 
-TEST_CASE("session report surfaces capture errors", "[unit]")
+TEST_CASE("session report surfaces capture errors", "[unit][ci]")
 {
 	agg::SegmentSummary summary{};
 	summary.context.errorMessage = "timeout waiting for presents";
@@ -49,7 +49,7 @@ TEST_CASE("session report surfaces capture errors", "[unit]")
 	REQUIRE(text.starts_with("error: timeout"));
 }
 
-TEST_CASE("session report includes telemetry summary lines when present", "[unit]")
+TEST_CASE("session report includes telemetry summary lines when present", "[unit][ci]")
 {
 	agg::SegmentSummary summary{};
 	summary.context.segmentWallSeconds = 1.0;

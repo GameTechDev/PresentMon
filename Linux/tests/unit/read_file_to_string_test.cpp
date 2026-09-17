@@ -12,7 +12,7 @@
 namespace fs = std::filesystem;
 namespace util = pmon::lin::util;
 
-TEST_CASE("ReadFileToString returns file contents", "[unit][util]")
+TEST_CASE("ReadFileToString returns file contents", "[unit][ci][util]")
 {
 	const fs::path path = fs::temp_directory_path() / "pmon_read_file_test.txt";
 	{
@@ -24,7 +24,7 @@ TEST_CASE("ReadFileToString returns file contents", "[unit][util]")
 	fs::remove(path);
 }
 
-TEST_CASE("ReadFileToString returns empty for missing path", "[unit][util]")
+TEST_CASE("ReadFileToString returns empty for missing path", "[unit][ci][util]")
 {
 	REQUIRE(util::ReadFileToString("/nonexistent/pmon_read_file_test_404").empty());
 }

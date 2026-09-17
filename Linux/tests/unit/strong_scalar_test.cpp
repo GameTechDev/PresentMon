@@ -18,7 +18,7 @@ namespace std {
 PMON_STRONG_SCALAR_HASHER(TestTagId)
 } // namespace std
 
-TEST_CASE("NullableStrongScalar is unset at null sentinel", "[unit][common]")
+TEST_CASE("NullableStrongScalar is unset at null sentinel", "[unit][ci][common]")
 {
 	const TestTagId unset{};
 	REQUIRE_FALSE(static_cast<bool>(unset));
@@ -26,20 +26,20 @@ TEST_CASE("NullableStrongScalar is unset at null sentinel", "[unit][common]")
 	REQUIRE(unset == TestTagId{-1});
 }
 
-TEST_CASE("NullableStrongScalar compares and orders like strong scalar", "[unit][common]")
+TEST_CASE("NullableStrongScalar compares and orders like strong scalar", "[unit][ci][common]")
 {
 	REQUIRE(TestTagId{3} == TestTagId{3});
 	REQUIRE(TestTagId{2} < TestTagId{5});
 }
 
-TEST_CASE("NullableStrongScalar hashes for unordered containers", "[unit][common]")
+TEST_CASE("NullableStrongScalar hashes for unordered containers", "[unit][ci][common]")
 {
 	std::unordered_set<TestTagId> ids{TestTagId{7}, TestTagId{9}, TestTagId{-1}};
 	REQUIRE(ids.contains(TestTagId{7}));
 	REQUIRE(ids.contains(TestTagId{-1}));
 }
 
-TEST_CASE("StrongScalar has spaceship and hash", "[unit][common]")
+TEST_CASE("StrongScalar has spaceship and hash", "[unit][ci][common]")
 {
 	std::unordered_set<TestCounter, util::StrongScalarHash<TestCounter>> counters{TestCounter{1}, TestCounter{2}};
 	REQUIRE(counters.size() == 2);

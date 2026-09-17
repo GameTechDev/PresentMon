@@ -31,7 +31,7 @@ void WriteFdinfoFile(const std::filesystem::path& path, const std::string& body)
 }
 } // namespace
 
-TEST_CASE("fdinfo discovery dedupes drm-client-id", "[unit][telemetry][fdinfo]")
+TEST_CASE("fdinfo discovery dedupes drm-client-id", "[unit][ci][telemetry][fdinfo]")
 {
 	const auto procRoot = TempProcRoot();
 	const int fakePid = 4242;
@@ -48,7 +48,7 @@ TEST_CASE("fdinfo discovery dedupes drm-client-id", "[unit][telemetry][fdinfo]")
 	REQUIRE(paths.size() == 1);
 }
 
-TEST_CASE("fdinfo gather sums engine time across unique clients", "[unit][telemetry][fdinfo]")
+TEST_CASE("fdinfo gather sums engine time across unique clients", "[unit][ci][telemetry][fdinfo]")
 {
 	const auto procRoot = TempProcRoot();
 	const int fakePid = 5150;
@@ -72,7 +72,7 @@ TEST_CASE("fdinfo gather sums engine time across unique clients", "[unit][teleme
 	REQUIRE(gpu.engineNs == 3'500'000);
 }
 
-TEST_CASE("fdinfo gather ignores non-intel drivers", "[unit][telemetry][fdinfo]")
+TEST_CASE("fdinfo gather ignores non-intel drivers", "[unit][ci][telemetry][fdinfo]")
 {
 	const auto procRoot = TempProcRoot();
 	const int fakePid = 6161;
@@ -87,7 +87,7 @@ TEST_CASE("fdinfo gather ignores non-intel drivers", "[unit][telemetry][fdinfo]"
 	REQUIRE(paths.empty());
 }
 
-TEST_CASE("fdinfo gather re-read reflects updated engine counter", "[unit][telemetry][fdinfo]")
+TEST_CASE("fdinfo gather re-read reflects updated engine counter", "[unit][ci][telemetry][fdinfo]")
 {
 	const auto procRoot = TempProcRoot();
 	const int fakePid = 7171;
@@ -111,7 +111,7 @@ TEST_CASE("fdinfo gather re-read reflects updated engine counter", "[unit][telem
 	REQUIRE(gpus.at("0000:67:00.0").engineNs == 250);
 }
 
-TEST_CASE("fdinfo discovery filters by drm-driver", "[unit][telemetry][fdinfo]")
+TEST_CASE("fdinfo discovery filters by drm-driver", "[unit][ci][telemetry][fdinfo]")
 {
 	const auto procRoot = TempProcRoot();
 	const int fakePid = 8181;
@@ -132,7 +132,7 @@ TEST_CASE("fdinfo discovery filters by drm-driver", "[unit][telemetry][fdinfo]")
 	REQUIRE(xePaths.size() == 1);
 }
 
-TEST_CASE("fdinfo gather parses xe RCS cycle lines", "[unit][telemetry][fdinfo]")
+TEST_CASE("fdinfo gather parses xe RCS cycle lines", "[unit][ci][telemetry][fdinfo]")
 {
 	const auto procRoot = TempProcRoot();
 	const int fakePid = 9191;
@@ -150,7 +150,7 @@ TEST_CASE("fdinfo gather parses xe RCS cycle lines", "[unit][telemetry][fdinfo]"
 	REQUIRE(rows.front().totalCycles == 200);
 }
 
-TEST_CASE("xe RCS util load matches delta ratio sum", "[unit][telemetry][fdinfo]")
+TEST_CASE("xe RCS util load matches delta ratio sum", "[unit][ci][telemetry][fdinfo]")
 {
 	std::map<std::string, pcom::IntelFdinfoClientRcs> prev;
 	const pcom::IntelFdinfoClientRcs sample1{
@@ -162,7 +162,7 @@ TEST_CASE("xe RCS util load matches delta ratio sum", "[unit][telemetry][fdinfo]
 	REQUIRE(load == 10.0);
 }
 
-TEST_CASE("fdinfo gather reads engine counter from i915 fdinfo", "[unit][telemetry][fdinfo]")
+TEST_CASE("fdinfo gather reads engine counter from i915 fdinfo", "[unit][ci][telemetry][fdinfo]")
 {
 	const auto procRoot = TempProcRoot();
 	const int fakePid = 10101;

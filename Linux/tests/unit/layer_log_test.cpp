@@ -14,7 +14,7 @@ using util::log::LogDestination;
 using util::log::LogDestinationDisabled;
 using util::log::ParseLogDestination;
 
-TEST_CASE("ParseLogDestination treats empty as disabled")
+TEST_CASE("ParseLogDestination treats empty as disabled", "[unit][ci]")
 {
 	REQUIRE(ParseLogDestination("") == LogDestination::Disabled);
 	REQUIRE(ParseLogDestination("stderr") == LogDestination::Stderr);
@@ -24,7 +24,7 @@ TEST_CASE("ParseLogDestination treats empty as disabled")
 	REQUIRE(LogDestinationDisabled("none"));
 }
 
-TEST_CASE("ParseLevel accepts known tokens")
+TEST_CASE("ParseLevel accepts known tokens", "[unit][ci]")
 {
 	REQUIRE(util::log::ParseLevel("trace") == util::log::Level::Trace);
 	REQUIRE(util::log::ParseLevel("DEBUG") == util::log::Level::Debug);
@@ -35,13 +35,13 @@ TEST_CASE("ParseLevel accepts known tokens")
 	REQUIRE(!util::log::ParseLevel("verbose"));
 }
 
-TEST_CASE("AnsiColorForLevel returns sequences for each level")
+TEST_CASE("AnsiColorForLevel returns sequences for each level", "[unit][ci]")
 {
 	REQUIRE(util::log::AnsiColorForLevel(util::log::Level::Info)[0] != '\0');
 	REQUIRE(util::log::AnsiColorForLevel(util::log::Level::Error)[0] != '\0');
 }
 
-TEST_CASE("FormatLogLine matches shared console layout")
+TEST_CASE("FormatLogLine matches shared console layout", "[unit][ci]")
 {
 	const std::string line = util::log::FormatLogLine(util::log::kPmvlTag, util::log::Level::Info, "hello", false);
 	REQUIRE(line.contains("[PMVL]"));
@@ -57,7 +57,7 @@ TEST_CASE("FormatLogLine matches shared console layout")
 	REQUIRE(embeddedTimestamp.contains('.'));
 }
 
-TEST_CASE("FormatLogLine colorizes PMVL tag and level when ansiColors")
+TEST_CASE("FormatLogLine colorizes PMVL tag and level when ansiColors", "[unit][ci]")
 {
 	const std::string line = util::log::FormatLogLine(util::log::kPmvlTag, util::log::Level::Warn, "x", true);
 	REQUIRE(line.contains(util::log::kAnsiPmvlTagColor));

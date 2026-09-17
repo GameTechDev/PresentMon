@@ -34,7 +34,7 @@ void WriteProcTreeForAppId_(const fs::path& procRoot, const int workloadPid, con
 }
 } // namespace
 
-TEST_CASE("ResolveSteamAppIdentity reads SteamAppId from process environ", "[unit][steam]")
+TEST_CASE("ResolveSteamAppIdentity reads SteamAppId from process environ", "[unit][ci][steam]")
 {
 	const fs::path procRoot = fs::temp_directory_path() / "pmon-steam-appid-test";
 	fs::remove_all(procRoot);
@@ -46,7 +46,7 @@ TEST_CASE("ResolveSteamAppIdentity reads SteamAppId from process environ", "[uni
 	fs::remove_all(procRoot);
 }
 
-TEST_CASE("ReadProcessComm returns linux comm", "[unit][steam]")
+TEST_CASE("ReadProcessComm returns linux comm", "[unit][ci][steam]")
 {
 	const fs::path procRoot = fs::temp_directory_path() / "pmon-steam-comm-test";
 	fs::remove_all(procRoot);

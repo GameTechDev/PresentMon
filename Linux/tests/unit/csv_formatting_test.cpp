@@ -15,7 +15,7 @@
 namespace rpt = pmon::lin::rpt;
 namespace agg = pmon::lin::agg;
 
-TEST_CASE("BytesToGib converts byte counts", "[unit][reporting]")
+TEST_CASE("BytesToGib converts byte counts", "[unit][ci][reporting]")
 {
 	REQUIRE_FALSE(rpt::BytesToGib(std::nullopt).has_value());
 	const auto gib = rpt::BytesToGib(2.0 * rpt::kBytesPerGib);
@@ -23,7 +23,7 @@ TEST_CASE("BytesToGib converts byte counts", "[unit][reporting]")
 	REQUIRE_THAT(*gib, Catch::Matchers::WithinAbs(2.0, 1e-9));
 }
 
-TEST_CASE("AppendOptionalDouble writes empty field when unset", "[unit][reporting]")
+TEST_CASE("AppendOptionalDouble writes empty field when unset", "[unit][ci][reporting]")
 {
 	std::ostringstream oss;
 	rpt::AppendOptionalDouble(oss, std::nullopt);
@@ -36,7 +36,7 @@ TEST_CASE("AppendOptionalDouble writes empty field when unset", "[unit][reportin
 
 namespace msr = pmon::lin::msr;
 
-TEST_CASE("LookupFrameMetric reads associated metrics map", "[unit][reporting]")
+TEST_CASE("LookupFrameMetric reads associated metrics map", "[unit][ci][reporting]")
 {
 	agg::FrameRecord frame{};
 	frame.associatedMetrics.emplace(msr::StreamId{10}, 50.0);
@@ -44,13 +44,13 @@ TEST_CASE("LookupFrameMetric reads associated metrics map", "[unit][reporting]")
 	REQUIRE_FALSE(rpt::LookupFrameMetric(frame, msr::StreamId{99}).has_value());
 }
 
-TEST_CASE("FormatSwapChainAddress emits uppercase hex with 0x prefix", "[unit][reporting]")
+TEST_CASE("FormatSwapChainAddress emits uppercase hex with 0x prefix", "[unit][ci][reporting]")
 {
 	REQUIRE(rpt::FormatSwapChainAddress(0x1000) == "0x1000");
 	REQUIRE(rpt::FormatSwapChainAddress(42) == "0x2A");
 }
 
-TEST_CASE("PathForLogMessage resolves relative paths", "[unit][reporting]")
+TEST_CASE("PathForLogMessage resolves relative paths", "[unit][ci][reporting]")
 {
 	const std::string resolved = rpt::PathForLogMessage(".");
 	REQUIRE(!resolved.empty());

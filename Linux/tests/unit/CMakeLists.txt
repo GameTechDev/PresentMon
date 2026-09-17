@@ -12,7 +12,6 @@ add_executable(presentmon_linux_unit_tests
   absolute_directory_test.cpp
   run_child_argv_test.cpp
   version_cli_test.cpp
-  workload_autokill_test.cpp
   steam_process_test.cpp
   steam_app_resolve_test.cpp
   session_capture_naming_test.cpp
@@ -35,11 +34,13 @@ add_executable(presentmon_linux_unit_tests
   stream_catalog_describe_test.cpp
   telemetry_capture_test.cpp
   export_measurement_requirements_test.cpp
+  session_default_loadout_test.cpp
   session_gpu_loadout_test.cpp
   measurement_coordinator_activation_test.cpp
   logical_device_test.cpp
   measurement_coordinator_scope_test.cpp
   measurement_coordinator_poll_dispatch_test.cpp
+  measurement_coordinator_poll_ci_test.cpp
   measurement_coordinator_derived_test.cpp
   measurement_coordinator_discovery_context_test.cpp
   catalog_availability_resolver_test.cpp

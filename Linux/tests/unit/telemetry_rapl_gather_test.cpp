@@ -32,7 +32,7 @@ void WriteFile(const std::filesystem::path& path, const std::string& body)
 }
 } // namespace
 
-TEST_CASE("rapl discovery requires readable package energy_uj", "[unit][telemetry][rapl]")
+TEST_CASE("rapl discovery requires readable package energy_uj", "[unit][ci][telemetry][rapl]")
 {
 	const auto root = TempRaplRoot();
 	WriteFile(root / "intel-rapl:0/name", "package-0\n");
@@ -56,7 +56,7 @@ TEST_CASE("process group membership detects powercap when present", "[unit][tele
 	REQUIRE(util::ProcessHasUnixGroup("powercap"));
 }
 
-TEST_CASE("rapl gather parses energy and max range", "[unit][telemetry][rapl]")
+TEST_CASE("rapl gather parses energy and max range", "[unit][ci][telemetry][rapl]")
 {
 	const auto root = TempRaplRoot();
 	WriteFile(root / "intel-rapl:0/energy_uj", "4242424242\n");

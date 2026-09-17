@@ -24,7 +24,7 @@ msr::StreamEvent MakePresentEvent(const msr::StreamId streamId, const msr::Group
 }
 } // namespace
 
-TEST_CASE("SegmentSummaryAccumulator aggregates telemetry stream stats", "[unit][telemetry]")
+TEST_CASE("SegmentSummaryAccumulator aggregates telemetry stream stats", "[unit][ci][telemetry]")
 {
 	agg::SegmentSummaryAccumulator accumulator;
 	accumulator.SetStreamIdToCatalogId({{1, "#cpu_util_percent"}, {2, "#system_ram_used_bytes"}});
@@ -58,7 +58,7 @@ TEST_CASE("SegmentSummaryAccumulator aggregates telemetry stream stats", "[unit]
 	REQUIRE(*ram->mean == 150.0);
 }
 
-TEST_CASE("SegmentSummaryAccumulator rolls present streams into byStream", "[unit][telemetry]")
+TEST_CASE("SegmentSummaryAccumulator rolls present streams into byStream", "[unit][ci][telemetry]")
 {
 	agg::SegmentSummaryAccumulator accumulator;
 	accumulator.SetStreamIdToCatalogId(
@@ -92,7 +92,7 @@ TEST_CASE("SegmentSummaryAccumulator rolls present streams into byStream", "[uni
 	REQUIRE(frametime->sampleCount == 59);
 }
 
-TEST_CASE("SegmentSummaryAccumulator omits streams with no samples", "[unit][telemetry]")
+TEST_CASE("SegmentSummaryAccumulator omits streams with no samples", "[unit][ci][telemetry]")
 {
 	agg::SegmentSummaryAccumulator accumulator;
 	accumulator.SetRecordingEnabled(true);

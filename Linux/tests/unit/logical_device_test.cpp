@@ -12,7 +12,7 @@
 
 namespace msr = pmon::lin::msr;
 
-TEST_CASE("DeviceFingerprint merge matches graphics adapter by pci bdf", "[unit][measurement]")
+TEST_CASE("DeviceFingerprint merge matches graphics adapter by pci bdf", "[unit][ci][measurement]")
 {
 	const msr::DeviceFingerprint a = msr::DeviceFingerprint::GraphicsAdapter("0000:03:00.0", "GPU A");
 	const msr::DeviceFingerprint b = msr::DeviceFingerprint::GraphicsAdapter("0000:03:00.0", "GPU B");
@@ -31,7 +31,7 @@ TEST_CASE("ReadPciDeviceDisplayName prefers lspci over sysfs device id token", "
 	REQUIRE(name.find("Intel") != std::string::npos);
 }
 
-TEST_CASE("StreamRegistry resolves present metrics without logical device", "[unit][measurement]")
+TEST_CASE("StreamRegistry resolves present metrics without logical device", "[unit][ci][measurement]")
 {
 	msr::StreamRegistry registry;
 	const msr::StreamId streamId{1};

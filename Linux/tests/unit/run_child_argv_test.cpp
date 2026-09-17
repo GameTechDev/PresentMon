@@ -87,48 +87,48 @@ struct CommandResult
 void RequireTimingValidationError(const auto& invoke) { REQUIRE_THROWS_AS(invoke(), ses::SessionError); }
 } // namespace
 
-TEST_CASE("ValidateCaptureTimingCli rejects --delay without --duration or --stop", "[unit][cli]")
+TEST_CASE("ValidateCaptureTimingCli rejects --delay without --duration or --stop", "[unit][ci][cli]")
 {
 	RequireTimingValidationError(
 		[] { ses::ValidateCaptureTimingCli(false, false, false, false, true, std::nullopt, 1.0); });
 }
 
-TEST_CASE("ValidateCaptureTimingCli rejects --duration and --stop together", "[unit][cli]")
+TEST_CASE("ValidateCaptureTimingCli rejects --duration and --stop together", "[unit][ci][cli]")
 {
 	RequireTimingValidationError(
 		[] { ses::ValidateCaptureTimingCli(false, false, true, true, false, 2.0, std::nullopt); });
 }
 
-TEST_CASE("ValidateCaptureTimingCli rejects --stop not greater than --delay", "[unit][cli]")
+TEST_CASE("ValidateCaptureTimingCli rejects --stop not greater than --delay", "[unit][ci][cli]")
 {
 	RequireTimingValidationError([] { ses::ValidateCaptureTimingCli(false, false, false, true, true, 3.0, 5.0); });
 }
 
-TEST_CASE("ValidateCaptureTimingCli rejects toggle hotkey with timed flags", "[unit][cli]")
+TEST_CASE("ValidateCaptureTimingCli rejects toggle hotkey with timed flags", "[unit][ci][cli]")
 {
 	RequireTimingValidationError(
 		[] { ses::ValidateCaptureTimingCli(true, false, true, false, false, std::nullopt, std::nullopt); });
 }
 
-TEST_CASE("ValidateCaptureTimingCli rejects both toggle control flags", "[unit][cli]")
+TEST_CASE("ValidateCaptureTimingCli rejects both toggle control flags", "[unit][ci][cli]")
 {
 	RequireTimingValidationError(
 		[] { ses::ValidateCaptureTimingCli(true, true, false, false, false, std::nullopt, std::nullopt); });
 }
 
-TEST_CASE("ValidateCaptureTimingCli rejects delay with signal toggle", "[unit][cli]")
+TEST_CASE("ValidateCaptureTimingCli rejects delay with signal toggle", "[unit][ci][cli]")
 {
 	RequireTimingValidationError(
 		[] { ses::ValidateCaptureTimingCli(false, true, false, false, true, std::nullopt, 1.0); });
 }
 
-TEST_CASE("ValidateCaptureTimingCli accepts hotkey and timed stop without conflict", "[unit][cli]")
+TEST_CASE("ValidateCaptureTimingCli accepts hotkey and timed stop without conflict", "[unit][ci][cli]")
 {
 	REQUIRE_NOTHROW(ses::ValidateCaptureTimingCli(true, false, false, false, false, std::nullopt, std::nullopt));
 	REQUIRE_NOTHROW(ses::ValidateCaptureTimingCli(false, false, false, true, true, 5.0, 3.0));
 }
 
-TEST_CASE("run spawns child and forwards argv after --", "[unit][cli]")
+TEST_CASE("run spawns child and forwards argv after --", "[unit][ci][cli]")
 {
 	const std::vector<std::string> cmd{PMON_PRESENTMON_EXE, "--delay", "0",	  "--duration", "0.05", "--",
 									   "/bin/echo",			"-height", "360", "path_ok"};

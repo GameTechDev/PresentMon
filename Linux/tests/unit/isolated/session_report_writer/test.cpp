@@ -14,7 +14,7 @@ namespace agg = pmon::lin::agg;
 namespace msr = pmon::lin::msr;
 namespace rpt = pmon::lin::rpt;
 
-TEST_CASE("FormatSessionReport includes present stats without RAPL permission lines", "[unit][isolated][reporting]")
+TEST_CASE("FormatSessionReport includes present stats without RAPL permission lines", "[unit][ci][isolated][reporting]")
 {
 	agg::SegmentSummary summary{};
 	summary.context.segmentWallSeconds = 1.0;

@@ -11,13 +11,13 @@
 namespace msr = pmon::lin::msr;
 namespace pcom = pmon::lin::pcom;
 
-TEST_CASE("DescribeValueKind returns stable labels", "[unit][measurement]")
+TEST_CASE("DescribeValueKind returns stable labels", "[unit][ci][measurement]")
 {
 	REQUIRE(msr::DescribeValueKind(msr::ValueKind::Float) == "float");
 	REQUIRE(msr::DescribeValueKind(msr::ValueKind::Hex) == "hex");
 }
 
-TEST_CASE("AppendStreamCatalogFormatColumns encodes format and poll presets", "[unit][measurement]")
+TEST_CASE("AppendStreamCatalogFormatColumns encodes format and poll presets", "[unit][ci][measurement]")
 {
 	std::ostringstream oss;
 	msr::AppendStreamCatalogFormatColumns(oss, pcom::fmt::kMillisecondsFloat, pcom::poll::kEventDriven);
@@ -29,7 +29,7 @@ TEST_CASE("AppendStreamCatalogFormatColumns encodes format and poll presets", "[
 	REQUIRE(line.find("\t-\t-\t-") != std::string::npos);
 }
 
-TEST_CASE("AppendStreamCatalogFormatColumns shows polled catalog period fields", "[unit][measurement]")
+TEST_CASE("AppendStreamCatalogFormatColumns shows polled catalog period fields", "[unit][ci][measurement]")
 {
 	std::ostringstream oss;
 	msr::AppendStreamCatalogFormatColumns(oss, pcom::fmt::kDefaultFloat, pcom::poll::kPolledTelemetry);
@@ -38,7 +38,7 @@ TEST_CASE("AppendStreamCatalogFormatColumns shows polled catalog period fields",
 	REQUIRE(line.find("100.0") != std::string::npos);
 }
 
-TEST_CASE("AppendStreamCatalogFormatColumns encodes session_relative_time", "[unit][measurement]")
+TEST_CASE("AppendStreamCatalogFormatColumns encodes session_relative_time", "[unit][ci][measurement]")
 {
 	msr::StreamValueFormat format = pcom::fmt::kMillisecondsFloat;
 	format.sessionRelativeTime = true;
@@ -47,7 +47,7 @@ TEST_CASE("AppendStreamCatalogFormatColumns encodes session_relative_time", "[un
 	REQUIRE(oss.str().find("\tyes\t") != std::string::npos);
 }
 
-TEST_CASE("ListCatalogAvailability defers workload rows until workload catalog lock", "[unit][measurement]")
+TEST_CASE("ListCatalogAvailability defers workload rows until workload catalog lock", "[unit][ci][measurement]")
 {
 	REQUIRE(msr::ListCatalogAvailability(msr::StreamBindingRequirement::WorkloadPid, true, false, false) ==
 			msr::StreamCatalogAvailability::Pending);
@@ -59,7 +59,7 @@ TEST_CASE("ListCatalogAvailability defers workload rows until workload catalog l
 			msr::StreamCatalogAvailability::Unavailable);
 }
 
-TEST_CASE("PrintStreamCatalogCsv emits comma-separated header and rows", "[unit][measurement]")
+TEST_CASE("PrintStreamCatalogCsv emits comma-separated header and rows", "[unit][ci][measurement]")
 {
 	msr::StreamCatalog catalog;
 	catalog.global.push_back({.catalogId = "#id,quote",
@@ -80,7 +80,7 @@ TEST_CASE("PrintStreamCatalogCsv emits comma-separated header and rows", "[unit]
 	REQUIRE(text.find("\n") != std::string::npos);
 }
 
-TEST_CASE("PrintStreamCatalogCsv with show-private includes visibility column", "[unit][measurement]")
+TEST_CASE("PrintStreamCatalogCsv with show-private includes visibility column", "[unit][ci][measurement]")
 {
 	msr::StreamCatalog catalog;
 	catalog.global.push_back({.catalogId = "#present_start_ms",
@@ -98,7 +98,7 @@ TEST_CASE("PrintStreamCatalogCsv with show-private includes visibility column", 
 	REQUIRE(text.find(",private,") != std::string::npos);
 }
 
-TEST_CASE("PrintStreamCatalog aligns columns", "[unit][measurement]")
+TEST_CASE("PrintStreamCatalog aligns columns", "[unit][ci][measurement]")
 {
 	msr::StreamCatalog catalog;
 	catalog.global.push_back({.catalogId = "#short",

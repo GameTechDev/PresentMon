@@ -10,7 +10,7 @@
 
 namespace util = pmon::lin::util;
 
-TEST_CASE("LevelLabel and LevelRank cover all levels", "[unit][log]")
+TEST_CASE("LevelLabel and LevelRank cover all levels", "[unit][ci][log]")
 {
 	using util::log::Level;
 	REQUIRE(std::string(util::log::LevelLabel(Level::Trace)) == "trace");
@@ -18,14 +18,14 @@ TEST_CASE("LevelLabel and LevelRank cover all levels", "[unit][log]")
 	REQUIRE(util::log::LevelRank(Level::Trace) < util::log::LevelRank(Level::Error));
 }
 
-TEST_CASE("FormatLogLine with ansi embeds color reset", "[unit][log]")
+TEST_CASE("FormatLogLine with ansi embeds color reset", "[unit][ci][log]")
 {
 	const std::string line = util::log::FormatLogLine(util::log::kPmvlTag, util::log::Level::Warn, "warned", true);
 	REQUIRE(line.contains("\033["));
 	REQUIRE(line.contains(util::log::kAnsiReset));
 }
 
-TEST_CASE("FormatLogLine colorizes PMON tag when ansiColors", "[unit][log]")
+TEST_CASE("FormatLogLine colorizes PMON tag when ansiColors", "[unit][ci][log]")
 {
 	const std::string line = util::log::FormatLogLine(util::log::kPmonTag, util::log::Level::Info, "ready", true);
 	REQUIRE(line.contains(util::log::kAnsiPmonTagColor));
@@ -33,12 +33,12 @@ TEST_CASE("FormatLogLine colorizes PMON tag when ansiColors", "[unit][log]")
 	REQUIRE(line.contains("info"));
 }
 
-TEST_CASE("ShouldUseAnsiColorsForFd rejects invalid fd", "[unit][log]")
+TEST_CASE("ShouldUseAnsiColorsForFd rejects invalid fd", "[unit][ci][log]")
 {
 	REQUIRE_FALSE(util::log::ShouldUseAnsiColorsForFd(-1));
 }
 
-TEST_CASE("ParseLogDestination treats off and none as disabled", "[unit][log]")
+TEST_CASE("ParseLogDestination treats off and none as disabled", "[unit][ci][log]")
 {
 	REQUIRE(util::log::ParseLogDestination("off") == util::log::LogDestination::Disabled);
 	REQUIRE(util::log::ParseLogDestination("NONE") == util::log::LogDestination::Disabled);

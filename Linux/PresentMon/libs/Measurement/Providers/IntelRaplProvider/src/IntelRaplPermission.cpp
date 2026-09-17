@@ -16,12 +16,10 @@
 
 namespace pmon::lin::pcom {
 namespace {
-using pmon::lin::util::ProcessHasUnixGroup;
-
-[[nodiscard]] bool AnyPackageEnergyPathExists()
+[[nodiscard]] bool AnyPackageEnergyPathExists(const std::string& intelRaplRoot)
 {
 	for (int index = 0; index < 32; ++index) {
-		const std::string domainDir = "/sys/class/powercap/intel-rapl/intel-rapl:" + std::to_string(index);
+		const std::string domainDir = intelRaplRoot + "/intel-rapl:" + std::to_string(index);
 		if (access((domainDir + "/name").c_str(), R_OK) != 0) {
 			continue;
 		}
@@ -36,21 +34,24 @@ using pmon::lin::util::ProcessHasUnixGroup;
 
 bool DefaultRaplEnergyPathReadable(const std::string& energyPath) { return access(energyPath.c_str(), R_OK) == 0; }
 
-std::optional<std::string> IntelRaplPermissionHintForProcess()
+std::optional<std::string> IntelRaplPermissionHint(const std::string& intelRaplRoot, RaplPathReadable isReadable,
+												   RaplUnixGroupMembership hasUnixGroup)
 {
-	if (!AnyPackageEnergyPathExists()) {
+	if (!AnyPackageEnergyPathExists(intelRaplRoot)) {
 		return std::nullopt;
 	}
-	if (DiscoverIntelRaplPackageEnergyPath()) {
+	if (DiscoverIntelRaplPackageEnergyPath(intelRaplRoot, isReadable)) {
 		return std::nullopt;
 	}
-	if (!ProcessHasUnixGroup("powercap")) {
+	if (!hasUnixGroup("powercap")) {
 		return std::string{"RAPL energy_uj not readable in this process (run sudo "
 						   "./scripts/install-powercap-rapl-permissions.sh; if groups lacks powercap but "
 						   "getent group powercap lists you, run newgrp powercap or reboot)"};
 	}
 	return std::string{"RAPL energy_uj not readable (run sudo ./scripts/install-powercap-rapl-permissions.sh)"};
 }
+
+std::optional<std::string> IntelRaplPermissionHintForProcess() { return IntelRaplPermissionHint(); }
 
 void LogIntelRaplPermissionHintOnce()
 {

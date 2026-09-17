@@ -113,7 +113,7 @@ TEST_CASE("StreamCoordinator rejects SubscribeToStreams for static catalog ids",
 	coordinator->SubscribeToStreams(subscribeRequests, sink);
 }
 
-TEST_CASE("StreamCoordinator QueryStaticStream routes to provider without activation", "[unit][measurement]")
+TEST_CASE("StreamCoordinator QueryStaticStream routes to provider without activation", "[unit][ci][measurement]")
 {
 	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
 	auto stub = std::make_unique<StaticStubProvider>("stub_static");
@@ -221,4 +221,108 @@ TEST_CASE("StreamCoordinator catalog leaves carry export metadata from providers
 	if (clockMax.has_value()) {
 		REQUIRE(clockMax->entry.visibility == msr::StreamVisibility::Private);
 	}
+}
+
+class StaticClockStubProvider final : public msr::IStreamProvider
+{
+public:
+	[[nodiscard]] std::string_view ProviderNamespace() const override { return "stub_static_clock"; }
+
+	[[nodiscard]] std::vector<msr::ProviderDeviceCatalog> DiscoverStreamsByDevice(msr::WorkloadPid) override
+	{
+		msr::ProviderDeviceCatalog device{};
+		device.streams.push_back(msr::ProviderStreamCatalogEntry{.catalogId = "#gpu_core_clock_max_mhz",
+																 .csvColumnName = "GPUCoreClockMax",
+																 .exportOrdinal = 500,
+																 .visibility = msr::StreamVisibility::Private,
+																 .priority = 10,
+																 .streamBinding = msr::StreamBindingRequirement::None,
+																 .delivery = msr::StreamDelivery::Static,
+																 .available = true});
+		return {device};
+	}
+
+	void ActivateStreamBinding(const msr::ResolvedStreamBinding&, msr::IEventSink&, msr::WorkloadPid,
+							   std::optional<uint64_t>) override
+	{
+		++activateCallCount_;
+	}
+
+	void DeactivateAllBindings() override { activateCallCount_ = 0; }
+
+	[[nodiscard]] std::size_t ActivateCallCount() const { return activateCallCount_; }
+private:
+	std::size_t activateCallCount_ = 0;
+};
+
+class EventMetricStubProvider final : public msr::IStreamProvider
+{
+public:
+	[[nodiscard]] std::string_view ProviderNamespace() const override { return "stub_event_metric"; }
+
+	[[nodiscard]] std::vector<msr::ProviderDeviceCatalog> DiscoverStreamsByDevice(msr::WorkloadPid) override
+	{
+		msr::ProviderDeviceCatalog device{};
+		device.streams.push_back(msr::ProviderStreamCatalogEntry{.catalogId = "#cpu_util_percent",
+																 .csvColumnName = "CPUUtilization",
+																 .exportOrdinal = 1800,
+																 .visibility = msr::StreamVisibility::Public,
+																 .priority = 10,
+																 .streamBinding = msr::StreamBindingRequirement::None,
+																 .delivery = msr::StreamDelivery::Event,
+																 .available = true});
+		return {device};
+	}
+
+	void ActivateStreamBinding(const msr::ResolvedStreamBinding&, msr::IEventSink&, msr::WorkloadPid,
+							   std::optional<uint64_t>) override
+	{}
+
+	void DeactivateAllBindings() override {}
+};
+
+TEST_CASE("StreamCoordinator rejects SubscribeToStreams for static catalog ids without activation",
+		  "[unit][ci][measurement]")
+{
+	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
+	auto stub = std::make_unique<StaticClockStubProvider>();
+	auto* stubPtr = stub.get();
+	providers.push_back(std::move(stub));
+	const auto coordinator = std::make_unique<msr::StreamCoordinator>(std::move(providers));
+	const auto maxRow = pmon::lin::test::FindCatalogLeaf(*coordinator, "#gpu_core_clock_max_mhz");
+	REQUIRE(maxRow.has_value());
+	REQUIRE(maxRow->entry.delivery == msr::StreamDelivery::Static);
+
+	msr::CallbackEventSink sink{[](msr::StreamEvent) {}};
+	const std::vector<msr::StreamSubscribeRequest> subscribeRequests{{.catalogId = maxRow->entry.catalogId,
+																	  .logicalDeviceId = maxRow->logicalDeviceId,
+																	  .pollPeriodNs = std::nullopt}};
+	coordinator->SubscribeToStreams(subscribeRequests, sink);
+	REQUIRE(stubPtr->ActivateCallCount() == 0);
+}
+
+TEST_CASE("StreamCoordinator QueryStaticStream returns nullopt for event catalog ids on stub catalog",
+		  "[unit][ci][measurement]")
+{
+	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
+	providers.push_back(std::make_unique<EventMetricStubProvider>());
+	const auto coordinator = std::make_unique<msr::StreamCoordinator>(std::move(providers));
+	EnsureCoreRegistryResolved(*coordinator);
+	const auto row = pmon::lin::test::FindCatalogLeaf(*coordinator, "#cpu_util_percent");
+	REQUIRE(row.has_value());
+	REQUIRE(row->entry.delivery == msr::StreamDelivery::Event);
+	REQUIRE_FALSE(coordinator->QueryStaticStream("#cpu_util_percent", std::nullopt).has_value());
+}
+
+TEST_CASE("StreamCoordinator catalog leaves carry export metadata from stub provider", "[unit][ci][measurement]")
+{
+	std::vector<std::unique_ptr<msr::IStreamProvider>> providers;
+	providers.push_back(std::make_unique<EventMetricStubProvider>());
+	const auto coordinator = std::make_unique<msr::StreamCoordinator>(std::move(providers));
+	EnsureCoreRegistryResolved(*coordinator);
+	const auto cpuUtil = pmon::lin::test::FindCatalogLeaf(*coordinator, "#cpu_util_percent");
+	REQUIRE(cpuUtil.has_value());
+	REQUIRE(cpuUtil->entry.csvColumnName == "CPUUtilization");
+	REQUIRE(cpuUtil->entry.exportOrdinal == 1800);
+	REQUIRE(cpuUtil->entry.visibility == msr::StreamVisibility::Public);
 }
