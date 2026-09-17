@@ -21,44 +21,41 @@ namespace pmon::lin::ses {
 namespace msr = pmon::lin::msr;
 namespace rpt = pmon::lin::rpt;
 
-CaptureSessionSegment::CaptureSessionSegment()
-	: frameCollector_(std::make_unique<agg::FrameRecordCollector>())
-	, summaryAccumulator_(std::make_unique<agg::SegmentSummaryAccumulator>())
-{}
-
 void CaptureSessionSegment::BindStreamCatalog(
 	std::unordered_map<std::uint32_t, std::string> streamIdToCatalogId,
 	std::unordered_map<std::uint32_t, msr::StreamAggregationBinding> streamIdToAggregationBinding,
 	std::unordered_map<std::uint32_t, msr::StreamValueFormat> streamIdToValueFormat)
 {
-	frameCollector_->SetStreamIdToCatalogId(streamIdToCatalogId);
-	frameCollector_->SetStreamAggregationBindings(streamIdToAggregationBinding);
-	summaryAccumulator_->SetStreamIdToCatalogId(streamIdToCatalogId);
-	summaryAccumulator_->SetStreamAggregationBindings(std::move(streamIdToAggregationBinding));
-	summaryAccumulator_->SetStreamIdToValueFormat(std::move(streamIdToValueFormat));
+	frameCollector_.SetStreamIdToCatalogId(streamIdToCatalogId);
+	frameCollector_.SetStreamAggregationBindings(streamIdToAggregationBinding);
+	summaryAccumulator_.SetStreamIdToCatalogId(streamIdToCatalogId);
+	summaryAccumulator_.SetStreamAggregationBindings(std::move(streamIdToAggregationBinding));
+	summaryAccumulator_.SetStreamIdToValueFormat(std::move(streamIdToValueFormat));
 }
 
 void CaptureSessionSegment::MergeStaticExportSeeds(
 	const std::unordered_map<msr::StreamId, msr::StreamPayload>& staticValues)
 {
-	frameCollector_->MergeStaticHoldLastValues(staticValues);
+	frameCollector_.MergeStaticHoldLastValues(staticValues);
 }
 
 void CaptureSessionSegment::BeginRecording(CaptureSessionWorkload& workload)
 {
 	recordingStartNs_ = 0;
-	frameCollector_->ClearFrameRecordingState();
-	summaryAccumulator_->Clear();
-	frameCollector_->SetFrameRecordingEnabled(true);
-	summaryAccumulator_->SetRecordingEnabled(true);
+	frameCollector_.ClearFrameRecordingState();
+	summaryAccumulator_.Clear();
 	RefreshStaticExportSeeds(workload, *this, false);
+	frameCollector_.SetFrameRecordingEnabled(true);
+	summaryAccumulator_.SetRecordingEnabled(true);
 }
 
 void CaptureSessionSegment::EndRecording()
 {
-	frameCollector_->SetFrameRecordingEnabled(false);
-	summaryAccumulator_->SetRecordingEnabled(false);
+	frameCollector_.SetFrameRecordingEnabled(false);
+	summaryAccumulator_.SetRecordingEnabled(false);
 }
+
+bool CaptureSessionSegment::RecordingEnabled() const { return frameCollector_.FrameRecordingEnabled(); }
 
 namespace {
 [[nodiscard]] SteamCaptureNamingInput SteamNamingInputFromWorkload_(const CaptureSessionWorkload& workload)
@@ -83,18 +80,19 @@ std::size_t CaptureSessionSegment::FinalizeAndWrite(CaptureSessionWorkload& work
 													const int64_t endNs, const std::optional<unsigned> segmentIndex)
 {
 	const double wallSeconds = static_cast<double>(endNs - segmentStartNs) / 1e9;
-	summaryAccumulator_->SetSessionWallSeconds(wallSeconds);
-	summaryAccumulator_->SetCompletedFrameCount(frameCollector_->Records().size());
 	EndRecording();
+	std::vector<agg::FrameRecord> frameRecords = frameCollector_.Records();
+	summaryAccumulator_.SetSessionWallSeconds(wallSeconds);
+	summaryAccumulator_.SetCompletedFrameCount(frameRecords.size());
 
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.sessionStartNs = static_cast<std::uint64_t>(segmentStartNs);
-	framePackage.frameRecords = frameCollector_->Records();
+	framePackage.frameRecords = std::move(frameRecords);
 	for (const SessionLoadout::FrameExportColumn& column : workload.FrameExportColumns()) {
 		framePackage.frameExportCatalog.push_back(column.leaf);
 	}
 
-	agg::SegmentSummary summary = summaryAccumulator_->BuildSummary();
+	agg::SegmentSummary summary = summaryAccumulator_.BuildSummary();
 	summary.context.segmentStartNs = framePackage.sessionStartNs;
 	summary.context.segmentWallSeconds = wallSeconds;
 

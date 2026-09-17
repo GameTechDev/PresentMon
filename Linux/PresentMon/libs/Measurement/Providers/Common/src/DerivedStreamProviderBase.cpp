@@ -57,6 +57,7 @@ void DerivedStreamProviderBase::DeactivateAllBindings()
 
 void DerivedStreamProviderBase::OnEvent(const StreamEvent& event)
 {
+	const std::lock_guard lock(upstreamEventMutex_);
 	if (!upstreamStreamIds_.contains(event.streamId)) {
 		return;
 	}

@@ -114,13 +114,14 @@ void CaptureSessionWorkload::ApplyLoadoutSubscriptions(CaptureSessionSegment& se
 	}
 	const msr::StreamCatalog catalog = coordinator_->GetStreamCatalog();
 	streamIdToCatalogId_.clear();
-	AppendSubscriptionsFromLoadout(*coordinator_, segment.FrameEventSink(), loadoutPlan_.loadout, catalog,
+	AppendSubscriptionsFromLoadout(*coordinator_, segment.FrameCollector(), loadoutPlan_.loadout, catalog,
 								   streamIdToCatalogId_);
-	AppendSubscriptionsFromLoadout(*coordinator_, segment.SummaryEventSink(), loadoutPlan_.loadout, catalog,
+	AppendSubscriptionsFromLoadout(*coordinator_, segment.SummaryAccumulator(), loadoutPlan_.loadout, catalog,
 								   streamIdToCatalogId_);
 	if (loadoutPlan_.includePresentMetrics) {
-		AppendPresentCorrelationSubscriptions(*coordinator_, segment.FrameEventSink(), catalog, streamIdToCatalogId_);
-		AppendPresentCorrelationSubscriptions(*coordinator_, segment.SummaryEventSink(), catalog, streamIdToCatalogId_);
+		AppendPresentCorrelationSubscriptions(*coordinator_, segment.FrameCollector(), catalog, streamIdToCatalogId_);
+		AppendPresentCorrelationSubscriptions(*coordinator_, segment.SummaryAccumulator(), catalog,
+											  streamIdToCatalogId_);
 	}
 	std::unordered_map<std::uint32_t, msr::StreamValueFormat> streamIdToValueFormat;
 	std::unordered_map<std::uint32_t, msr::StreamAggregationBinding> streamIdToAggregationBinding;
@@ -191,7 +192,7 @@ void CaptureSessionWorkload::OnPresenterLocked()
 				BuildFrameExportColumns(catalog, loadoutPlan_.loadout, sessionGpuId_, *coordinator_, false);
 		}
 	}
-	if (measurementSegment_ && measurementSegment_->FrameEventSink().FrameRecordingEnabled()) {
+	if (measurementSegment_ && measurementSegment_->RecordingEnabled()) {
 		RefreshStaticExportSeeds(*this, *measurementSegment_, true);
 	}
 }

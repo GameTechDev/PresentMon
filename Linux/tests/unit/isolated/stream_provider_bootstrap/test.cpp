@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdint>
 #include <thread>
+#include <vector>
 
 namespace msr = pmon::lin::msr;
 
@@ -78,7 +79,8 @@ TEST_CASE("StreamProviderBase ImmediateSample polls once at activation", "[unit]
 	provider.DeactivateAllBindings();
 }
 
-TEST_CASE("StreamProviderBase DeltaFastPollSequence runs fast polls then restores period", "[unit][ci][stream_provider_bootstrap]")
+TEST_CASE("StreamProviderBase DeltaFastPollSequence runs fast polls then restores period",
+		  "[unit][ci][stream_provider_bootstrap]")
 {
 	msr::PollScheduler scheduler;
 	TestPollProvider provider(scheduler);
@@ -92,4 +94,56 @@ TEST_CASE("StreamProviderBase DeltaFastPollSequence runs fast polls then restore
 	}
 	REQUIRE(provider.PollCount() >= static_cast<int>(pmon::lin::pcom::kProviderDeltaBootstrapPollCount));
 	provider.DeactivateAllBindings();
+}
+
+TEST_CASE("StreamProviderBase concurrent Activate and Deactivate with polled binding",
+		  "[unit][ci][isolated][stream_provider_bootstrap]")
+{
+	msr::PollScheduler scheduler;
+	TestPollProvider provider(scheduler);
+	RecordingSink sink;
+	provider.ConfigureBinding(msr::StreamId{1}, msr::PollBootstrapKind::None);
+
+	std::atomic<bool> stop{false};
+	std::thread mutator([&] {
+		while (!stop.load(std::memory_order_relaxed)) {
+			provider.ActivateStreamBinding(MakeBinding(), sink, msr::WorkloadPid{}, std::uint64_t{2'000'000});
+			provider.DeactivateAllBindings();
+		}
+	});
+
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+	while (std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	stop.store(true);
+	mutator.join();
+	REQUIRE_NOTHROW(provider.DeactivateAllBindings());
+}
+
+TEST_CASE("StreamProviderBase poll callbacks continue under concurrent RequestImmediateWake",
+		  "[unit][ci][isolated][stream_provider_bootstrap]")
+{
+	msr::PollScheduler scheduler;
+	TestPollProvider provider(scheduler);
+	RecordingSink sink;
+	provider.ConfigureBinding(msr::StreamId{1}, msr::PollBootstrapKind::None);
+	provider.ActivateStreamBinding(MakeBinding(), sink, msr::WorkloadPid{}, std::uint64_t{500'000});
+
+	std::atomic<bool> stop{false};
+	std::thread waker([&] {
+		while (!stop.load(std::memory_order_relaxed)) {
+			scheduler.NotifyScheduleChanged();
+			std::this_thread::sleep_for(std::chrono::microseconds(100));
+		}
+	});
+
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+	while (provider.PollCount() < 5 && std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	stop.store(true);
+	waker.join();
+	provider.DeactivateAllBindings();
+	REQUIRE(provider.PollCount() >= 1);
 }

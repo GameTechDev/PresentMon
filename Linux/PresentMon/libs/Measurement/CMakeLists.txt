@@ -44,7 +44,7 @@ add_library(pmon_msr_core STATIC
   src/StreamRegistry.cpp
   src/StreamCoordinator.cpp
   src/StreamEventIds.cpp
-  src/CoordinatorEmitSink.cpp
+  src/CoordinatorRouterSink.cpp
   src/PollScheduler.cpp
   src/DeviceFingerprint.cpp
   src/CatalogAvailabilityResolver.cpp

@@ -3,25 +3,20 @@
 
 #include "StreamEventIds.h"
 #include "Measurement/StreamEvent.h"
+
+#include <atomic>
 #include <cstdint>
 
 namespace pmon::lin::msr {
 namespace {
-/// Process-wide monotonic counters; reset together on new capture session via emit sink.
-std::uint32_t gNextEventId = 1;
-std::uint32_t gNextGroupId = 1;
-std::uint32_t gNextActivityId = 1;
+std::atomic<std::uint32_t> gNextEventId{1};
+std::atomic<std::uint32_t> gNextGroupId{1};
+std::atomic<std::uint32_t> gNextActivityId{1};
 } // namespace
 
-void ResetStreamEventIdSequence() { gNextEventId = 1; }
+EventId AllocateStreamEventId() { return EventId{gNextEventId.fetch_add(1, std::memory_order_relaxed)}; }
 
-EventId AllocateStreamEventId() { return EventId{gNextEventId++}; }
+GroupId AllocateGroupId() { return GroupId{gNextGroupId.fetch_add(1, std::memory_order_relaxed)}; }
 
-void ResetGroupIdSequence() { gNextGroupId = 1; }
-
-GroupId AllocateGroupId() { return GroupId{gNextGroupId++}; }
-
-void ResetActivityIdSequence() { gNextActivityId = 1; }
-
-ActivityId AllocateActivityId() { return ActivityId{gNextActivityId++}; }
+ActivityId AllocateActivityId() { return ActivityId{gNextActivityId.fetch_add(1, std::memory_order_relaxed)}; }
 } // namespace pmon::lin::msr

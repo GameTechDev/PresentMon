@@ -37,14 +37,28 @@ namespace {
 	return (display != nullptr && display[0] != '\0') || (wayland != nullptr && wayland[0] != '\0');
 }
 
+[[nodiscard]] std::filesystem::path GravityMarkRootFromEnv()
+{
+	if (const char* envRoot = std::getenv("GRAVITYMARK_DIR"); envRoot != nullptr && envRoot[0] != '\0') {
+		return std::filesystem::path(envRoot);
+	}
+	if (const char* targets = std::getenv("PMON_VALIDATION_TARGETS_DIR"); targets != nullptr && targets[0] != '\0') {
+		return std::filesystem::path(targets) / "GravityMark";
+	}
+	const char* home = std::getenv("HOME");
+	if (home != nullptr && home[0] != '\0') {
+		const std::filesystem::path desktop =
+			std::filesystem::path(home) / "Desktop" / "Validation Targets" / "GravityMark";
+		if (std::filesystem::exists(desktop / "bin" / "GravityMark.x64")) {
+			return desktop;
+		}
+	}
+	return std::filesystem::path(PMON_SOURCE_DIR) / "GravityMark";
+}
+
 [[nodiscard]] std::optional<std::filesystem::path> GravityMarkBinary()
 {
-	std::filesystem::path root;
-	if (const char* envRoot = std::getenv("GRAVITYMARK_DIR"); envRoot != nullptr && envRoot[0] != '\0') {
-		root = envRoot;
-	} else {
-		root = std::filesystem::path(PMON_SOURCE_DIR) / "GravityMark";
-	}
+	const std::filesystem::path root = GravityMarkRootFromEnv();
 
 	const std::filesystem::path bin = root / "bin" / "GravityMark.x64";
 	if (!std::filesystem::exists(bin)) {

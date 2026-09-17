@@ -6,7 +6,9 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-bin="${GRAVITYMARK_DIR:-"${root}/GravityMark"}/bin"
+# shellcheck source=scripts/validation-targets-env.sh
+source "${root}/scripts/validation-targets-env.sh"
+bin="${GRAVITYMARK_DIR}/bin"
 cd "${bin}"
 
 exec ./GravityMark.x64 \

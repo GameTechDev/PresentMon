@@ -32,14 +32,19 @@ public:
 
 	/// Registers a periodic subscription with \p wakeHandler; returns a session-local subscription id.
 	[[nodiscard]] uint64_t AddSubscription(uint64_t periodNs, SubscriptionWakeHandler wakeHandler);
-	/// Removes a subscription; no-op if id unknown.
+	/// Removes a subscription; no-op if id is unknown.
 	void RemoveSubscription(uint64_t subscriptionId);
 	/// Changes period and reschedules next wake from now (implementation-defined anchor).
 	void UpdateSubscriptionPeriod(uint64_t subscriptionId, uint64_t periodNs);
 	/// Schedules the next scheduler pass to treat the subscription as due immediately.
 	void RequestImmediateWake(uint64_t subscriptionId);
+	/// Runs lifecycle mutation after active callbacks finish and prevents new callbacks until it returns.
+	/// Must not be called from a subscription wake handler.
+	void RunWithCallbacksPaused(const std::function<void()>& action);
 	/// Wakes the scheduler thread to recompute sleep (after subscription set changes).
 	void NotifyScheduleChanged();
+	/// True after shutdown has been requested; wake handlers may spin briefly then return.
+	[[nodiscard]] bool StopRequested() const { return stop_.load(std::memory_order_acquire); }
 private:
 	/// One periodic wake slot tracked by the run loop.
 	struct Subscription_
@@ -57,7 +62,11 @@ private:
 	/// One due poll callback collected under mutex and invoked outside the lock.
 	struct DuePollWake_
 	{
+		/// Subscription that produced this wake; used to discard canceled callbacks.
+		uint64_t subscriptionId = 0;
+		/// Callback copied from the subscription table.
 		SubscriptionWakeHandler handler;
+		/// Monotonic sample time passed to the callback.
 		uint64_t nowNs = 0;
 	};
 
@@ -74,6 +83,8 @@ private:
 	std::thread thread_;
 	/// Protects subscriptions_ and condition waits.
 	std::mutex mutex_;
+	/// Serializes callback execution with provider lifecycle mutation.
+	std::mutex callbackGate_;
 	/// Notified when subscriptions change or shutdown is requested.
 	std::condition_variable scheduleChanged_;
 	/// Set true in destructor to exit RunLoop_.

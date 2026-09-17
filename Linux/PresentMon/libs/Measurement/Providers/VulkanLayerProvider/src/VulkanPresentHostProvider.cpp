@@ -130,7 +130,7 @@ void VulkanPresentHostProvider::IngestPresent_(const vkp::VulkanCaptureIpcMessag
 		EmitMeasurement(timeInPresentBinding->streamId, timestampNs, timeInPresentMs, frameGroup, presentActivity);
 	}
 	if (swapchainBinding != nullptr) {
-		EmitMeasurement(swapchainBinding->streamId, TimestampNs{}, std::uint64_t{message.swapchainHandle}, frameGroup);
+		EmitMeasurement(swapchainBinding->streamId, timestampNs, std::uint64_t{message.swapchainHandle}, frameGroup);
 	}
 }
 

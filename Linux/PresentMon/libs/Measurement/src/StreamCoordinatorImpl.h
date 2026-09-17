@@ -7,7 +7,7 @@
 #include <Measurement/StreamCoordinator.h>
 #include <Measurement/IEventSink.h>
 #include "CatalogAvailabilityResolver.h"
-#include "CoordinatorEmitSink.h"
+#include "CoordinatorRouterSink.h"
 #include "DeviceFingerprint.h"
 #include "IStreamProvider.h"
 #include "StreamRegistry.h"
@@ -127,8 +127,8 @@ struct StreamCoordinatorImpl
 
 	std::vector<ProviderInstance_> providers_;
 	StreamRegistry registry_;
-	std::unique_ptr<CoordinatorEmitSink> emitRouter_;
-	std::unique_ptr<CoordinatorDerivedEmitSink> derivedEmitSink_;
+	std::unique_ptr<CoordinatorRouterSink> emitRouter_;
+	std::unique_ptr<CoordinatorDerivedRouterSink> derivedEmitSink_;
 	PollScheduler pollScheduler_;
 	/// Minimum poll period requested per scope across active subscriptions.
 	std::map<OverlapKey_, uint64_t, OverlapKeyLess_> requestedPeriodNsByScope_;
@@ -143,8 +143,8 @@ struct StreamCoordinatorImpl
 	bool active_ = false;
 	/// Workload-bound catalog rows are \c Pending until presenter lock materialize.
 	bool catalogWorkloadLocked_ = false;
-	/// Guards resolve and reset against concurrent subscription changes.
-	mutable std::mutex resolveMutex_;
+	/// Guards registry resolve, subscription records, and provider activation (recursive).
+	mutable std::recursive_mutex resolveMutex_;
 	vkp::VulkanCaptureHost* captureHost_ = nullptr;
 };
 

@@ -35,7 +35,7 @@ public:
 	explicit StreamProviderBase(PollScheduler& pollScheduler);
 	~StreamProviderBase() override = default;
 
-	/// Records \p binding, wires poll subscription when needed, and stores the emit sink.
+	/// Records \p binding, wires poll subscription when needed, and stores the active emit sink.
 	void ActivateStreamBinding(const ResolvedStreamBinding& binding, IEventSink& sink, WorkloadPid workloadPid,
 							   std::optional<uint64_t> pollPeriodNs) override;
 	/// Clears all bindings and poll subscriptions for this provider instance.
@@ -69,7 +69,7 @@ private:
 
 	/// Non-null when this provider registers periodic poll wakes.
 	PollScheduler* pollScheduler_ = nullptr;
-	/// Stream id → poll scheduler subscription id.
+	/// Stream id -> poll scheduler subscription id.
 	std::unordered_map<StreamId, uint64_t, std::hash<StreamId>> pollSubscriptionByStreamId_;
 	/// Fast-poll bootstrap countdown per stream (delta-based metrics).
 	std::unordered_map<StreamId, PollBootstrapState_, std::hash<StreamId>> pollBootstrapByStreamId_;

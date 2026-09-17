@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace pmon::lin::agg {
@@ -17,6 +18,7 @@ namespace msr = pmon::lin::msr;
 void FrameRecordCollector::SetStreamAggregationBindings(
 	std::unordered_map<std::uint32_t, msr::StreamAggregationBinding> streamIdToBinding)
 {
+	const std::lock_guard lock(eventMutex_);
 	streamIdToBinding_ = std::move(streamIdToBinding);
 	essentialFrameStreamIds_.clear();
 	frameAnchorStreamId_.reset();
@@ -36,7 +38,14 @@ void FrameRecordCollector::SetStreamAggregationBindings(
 
 void FrameRecordCollector::SetStreamIdToCatalogId(std::unordered_map<std::uint32_t, std::string> streamIdToCatalogId)
 {
+	const std::lock_guard lock(eventMutex_);
 	streamIdToCatalogId_ = std::move(streamIdToCatalogId);
+}
+
+void FrameRecordCollector::SetIncompleteFrameHoldTimeoutNs(const std::uint64_t timeoutNs)
+{
+	const std::lock_guard lock(eventMutex_);
+	incompleteFrameHoldTimeoutNs_ = timeoutNs;
 }
 
 const msr::StreamAggregationBinding* FrameRecordCollector::BindingFor_(const msr::StreamId streamId) const
@@ -50,6 +59,7 @@ const msr::StreamAggregationBinding* FrameRecordCollector::BindingFor_(const msr
 
 void FrameRecordCollector::ClearFrameRecordingState()
 {
+	const std::lock_guard lock(eventMutex_);
 	pendingByGroupId_.clear();
 	records_.clear();
 	nextFrameIndex_ = 0;
@@ -57,7 +67,10 @@ void FrameRecordCollector::ClearFrameRecordingState()
 
 void FrameRecordCollector::Clear()
 {
-	ClearFrameRecordingState();
+	const std::lock_guard lock(eventMutex_);
+	pendingByGroupId_.clear();
+	records_.clear();
+	nextFrameIndex_ = 0;
 	segmentSampleHistory_.clear();
 	staticAssociatedSeeds_.clear();
 }
@@ -65,14 +78,35 @@ void FrameRecordCollector::Clear()
 void FrameRecordCollector::MergeStaticHoldLastValues(
 	const std::unordered_map<msr::StreamId, msr::StreamPayload>& staticValues)
 {
+	const std::lock_guard lock(eventMutex_);
 	for (const auto& [streamId, payload] : staticValues) {
 		staticAssociatedSeeds_[streamId] = payload;
 	}
 }
 
-void FrameRecordCollector::SetFrameRecordingEnabled(const bool enabled) { frameRecordingEnabled_ = enabled; }
+void FrameRecordCollector::SetFrameRecordingEnabled(const bool enabled)
+{
+	const std::lock_guard lock(eventMutex_);
+	frameRecordingEnabled_ = enabled;
+}
 
-void FrameRecordCollector::OnEvent(const msr::StreamEvent& event) { HandleEvent(event); }
+bool FrameRecordCollector::FrameRecordingEnabled() const
+{
+	const std::lock_guard lock(eventMutex_);
+	return frameRecordingEnabled_;
+}
+
+void FrameRecordCollector::OnEvent(const msr::StreamEvent& event)
+{
+	const std::lock_guard lock(eventMutex_);
+	HandleEvent(event);
+}
+
+std::vector<FrameRecord> FrameRecordCollector::Records() const
+{
+	const std::lock_guard lock(eventMutex_);
+	return records_;
+}
 
 bool FrameRecordCollector::EssentialFrameStreamsSatisfied_(const PendingFrame_& pending) const
 {
@@ -131,16 +165,47 @@ void FrameRecordCollector::FinalizeFrame_(const std::uint32_t groupId, PendingFr
 	pendingByGroupId_.erase(groupId);
 }
 
-void FrameRecordCollector::TryFinalizeGroup_(const std::uint32_t groupId)
+void FrameRecordCollector::LogIncompleteFrameWarning_(const std::uint32_t groupId, const PendingFrame_& pending) const
 {
-	const auto it = pendingByGroupId_.find(groupId);
-	if (it == pendingByGroupId_.end()) {
-		return;
+	std::string missingCatalogIds;
+	for (const std::uint32_t essentialId : essentialFrameStreamIds_) {
+		if (pending.fields.contains(msr::StreamId{essentialId})) {
+			continue;
+		}
+		if (!missingCatalogIds.empty()) {
+			missingCatalogIds += ", ";
+		}
+		const auto catalogIt = streamIdToCatalogId_.find(essentialId);
+		if (catalogIt != streamIdToCatalogId_.end()) {
+			missingCatalogIds += catalogIt->second;
+		} else {
+			missingCatalogIds += std::to_string(essentialId);
+		}
 	}
-	if (!EssentialFrameStreamsSatisfied_(it->second)) {
-		return;
+	const double holdMs = static_cast<double>(incompleteFrameHoldTimeoutNs_) / 1e6;
+	spdlog::warn("frame collector: incomplete frame released after hold timeout group_id={} missing=[{}] hold_ms={}",
+				 groupId, missingCatalogIds, holdMs);
+}
+
+void FrameRecordCollector::AdvanceReleaseQueue_(const msr::TimestampNs clockNs)
+{
+	while (!pendingByGroupId_.empty()) {
+		auto headIt = pendingByGroupId_.begin();
+		const std::uint32_t groupId = headIt->first;
+		PendingFrame_& pending = headIt->second;
+		if (EssentialFrameStreamsSatisfied_(pending)) {
+			FinalizeFrame_(groupId, pending);
+			continue;
+		}
+		const std::uint64_t clockValue = clockNs.value;
+		const std::uint64_t firstValue = pending.firstEventNs.value;
+		const std::uint64_t heldNs = clockValue >= firstValue ? clockValue - firstValue : 0;
+		if (heldNs < incompleteFrameHoldTimeoutNs_) {
+			break;
+		}
+		LogIncompleteFrameWarning_(groupId, pending);
+		FinalizeFrame_(groupId, pending);
 	}
-	FinalizeFrame_(groupId, it->second);
 }
 
 void FrameRecordCollector::HandleEvent(const msr::StreamEvent& event)
@@ -157,6 +222,9 @@ void FrameRecordCollector::HandleEvent(const msr::StreamEvent& event)
 			while (history.size() > kMaxSegmentSamplesPerStream) {
 				history.pop_front();
 			}
+		}
+		if (frameRecordingEnabled_ && !pendingByGroupId_.empty()) {
+			AdvanceReleaseQueue_(event.timestampNs);
 		}
 		return;
 	}
@@ -181,7 +249,11 @@ void FrameRecordCollector::HandleEvent(const msr::StreamEvent& event)
 					  catalogIt != streamIdToCatalogId_.end() ? catalogIt->second : "?");
 		return;
 	}
+	const bool firstField = pending.fields.empty();
 	pending.fields.emplace(event.streamId, event.value);
-	TryFinalizeGroup_(event.groupId.value);
+	if (firstField) {
+		pending.firstEventNs = event.timestampNs;
+	}
+	AdvanceReleaseQueue_(event.timestampNs);
 }
 } // namespace pmon::lin::agg

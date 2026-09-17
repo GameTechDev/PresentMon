@@ -3,7 +3,6 @@
 
 #include "CallbackEventSink.h"
 #include "MeasurementIpcTestHelpers.h"
-#include "PollScheduler.h"
 #include "StreamCoordinatorImpl.h"
 #include "StreamProviderBase.h"
 

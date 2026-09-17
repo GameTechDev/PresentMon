@@ -56,6 +56,9 @@ void StreamProviderBase::DeactivateAllBindings()
 
 void StreamProviderBase::InvokePollStream_(const StreamId streamId, const uint64_t nowNs)
 {
+	if (sink_ == nullptr) {
+		return;
+	}
 	OnPollStream_(streamId, nowNs);
 	const auto bootstrapIt = pollBootstrapByStreamId_.find(streamId);
 	if (bootstrapIt == pollBootstrapByStreamId_.end() || bootstrapIt->second.remainingFastWakes == 0) {
