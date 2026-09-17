@@ -42,13 +42,32 @@ inline constexpr const char* kLayerName = "VK_LAYER_PMON_present";
 	return kIpcPollTimeoutMs;
 }
 
-[[nodiscard]] std::string BuildLibraryPathEnv(const std::string& layerDir)
+[[nodiscard]] std::string BuildPrependedListEnv(const char* const name, const std::string_view requiredEntry)
 {
-	const char* existing = std::getenv("LD_LIBRARY_PATH");
+	std::string result{name};
+	result += '=';
+	result += requiredEntry;
+	const char* existing = std::getenv(name);
 	if (existing == nullptr || existing[0] == '\0') {
-		return "LD_LIBRARY_PATH=" + layerDir;
+		return result;
 	}
-	return std::string{"LD_LIBRARY_PATH="} + layerDir + ":" + existing;
+
+	const std::string_view existingList(existing);
+	std::size_t start = 0;
+	while (start <= existingList.size()) {
+		const std::size_t delimiter = existingList.find(':', start);
+		const std::string_view entry = existingList.substr(
+			start, delimiter == std::string_view::npos ? std::string_view::npos : delimiter - start);
+		if (entry != requiredEntry) {
+			result += ':';
+			result += entry;
+		}
+		if (delimiter == std::string_view::npos) {
+			break;
+		}
+		start = delimiter + 1;
+	}
+	return result;
 }
 } // namespace
 
@@ -60,6 +79,8 @@ struct VulkanCaptureHost::Impl
 	std::function<void(const VulkanCaptureIpcMessage&)> ingestHandler_;
 	std::atomic<int> presenterPid_{-1};
 	std::atomic<bool> presentBasedWorkloadLock_{false};
+	std::atomic<bool> loggedFirstDispatchedPresent_{false};
+	std::atomic<bool> loggedMissingIngestHandler_{false};
 	std::atomic<bool> stopIpc_{false};
 	std::thread ipcThread_;
 	std::optional<VulkanEventListener> listener_;
@@ -113,7 +134,7 @@ struct VulkanCaptureHost::Impl
 		return true;
 	}
 
-	void DispatchIngest_(const VulkanCaptureIpcMessage& message)
+	bool DispatchIngest_(const VulkanCaptureIpcMessage& message)
 	{
 		std::function<void(const VulkanCaptureIpcMessage&)> handler;
 		{
@@ -122,7 +143,9 @@ struct VulkanCaptureHost::Impl
 		}
 		if (handler) {
 			handler(message);
+			return true;
 		}
+		return false;
 	}
 
 	bool ShouldIngestPresent_(const VulkanCaptureIpcMessage& message) const
@@ -155,6 +178,7 @@ struct VulkanCaptureHost::Impl
 			}
 			if (previous != pid) {
 				presenterPid_.store(pid);
+				spdlog::info("Vulkan capture target activated pid={}", pid);
 				NotifyLockedPid_(pid);
 			}
 			return;
@@ -162,7 +186,15 @@ struct VulkanCaptureHost::Impl
 		if (message.messageType == static_cast<uint32_t>(CaptureIpcMessageType::Present)) {
 			(void)TryLockOnPresent_(message);
 			if (ShouldIngestPresent_(message)) {
-				DispatchIngest_(message);
+				if (DispatchIngest_(message)) {
+					if (!loggedFirstDispatchedPresent_.exchange(true)) {
+						spdlog::info("Vulkan capture host: first Present ingested pid={} swapchain=0x{:x} result={}",
+								 message.pid, message.swapchainHandle, message.vkResult);
+					}
+				} else if (!loggedMissingIngestHandler_.exchange(true)) {
+					spdlog::warn("Vulkan capture host: Present received before ingest handler was ready pid={}",
+							 message.pid);
+				}
 			}
 		}
 	}
@@ -267,7 +299,6 @@ std::optional<int> VulkanCaptureHost::LockedPresenterPid() const
 	}
 	return pid;
 }
-
 void VulkanCaptureHost::SetPresentBasedWorkloadLock(const bool enabled)
 {
 	impl_->presentBasedWorkloadLock_.store(enabled);
@@ -296,10 +327,10 @@ std::vector<std::string> VulkanCaptureHost::BuildLayerEnvironExtra(const std::st
 		return {};
 	}
 	std::vector<std::string> extra{
-		"VK_LAYER_PATH=" + dir,
-		"VK_ADD_LAYER_PATH=" + dir,
-		BuildLibraryPathEnv(dir),
-		std::string{"VK_INSTANCE_LAYERS="} + kLayerName,
+		BuildPrependedListEnv("VK_LAYER_PATH", dir),
+		BuildPrependedListEnv("VK_ADD_LAYER_PATH", dir),
+		BuildPrependedListEnv("LD_LIBRARY_PATH", dir),
+		BuildPrependedListEnv("VK_INSTANCE_LAYERS", kLayerName),
 		std::string{kPmonEventSocketEnv} + "=" + socketSpec,
 	};
 	if (layerLog != nullptr) {

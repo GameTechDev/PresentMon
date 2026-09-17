@@ -16,6 +16,8 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 extern char** environ;
@@ -53,12 +55,26 @@ namespace {
 
 [[nodiscard]] std::vector<std::string> BuildEnvironBlock(const std::vector<std::string>& extra)
 {
+	const auto environmentKey = [](const std::string_view entry) -> std::string_view {
+		const std::size_t delimiter = entry.find('=');
+		return delimiter == std::string_view::npos ? entry : entry.substr(0, delimiter);
+	};
+
+	std::unordered_map<std::string_view, std::size_t> extraByKey;
+	for (std::size_t index = 0; index < extra.size(); ++index) {
+		extraByKey[environmentKey(extra[index])] = index;
+	}
+
 	std::vector<std::string> block;
 	for (char** env = environ; env != nullptr && *env != nullptr; ++env) {
-		block.emplace_back(*env);
+		if (!extraByKey.contains(environmentKey(*env))) {
+			block.emplace_back(*env);
+		}
 	}
-	for (const auto& entry : extra) {
-		block.push_back(entry);
+	for (std::size_t index = 0; index < extra.size(); ++index) {
+		if (extraByKey.at(environmentKey(extra[index])) == index) {
+			block.push_back(extra[index]);
+		}
 	}
 	return block;
 }

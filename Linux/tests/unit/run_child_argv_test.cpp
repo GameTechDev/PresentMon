@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifndef PMON_PRESENTMON_EXE
@@ -84,6 +85,20 @@ struct CommandResult
 	return {{"PMON_TEST_ALLOW_EMPTY_CAPTURE", "1"}};
 }
 
+[[nodiscard]] std::vector<std::string> OutputEnvironmentValues(const std::string& output,
+													 const std::string_view key)
+{
+	const std::string prefix = std::string{key} + '=';
+	std::vector<std::string> values;
+	std::istringstream lines(output);
+	for (std::string line; std::getline(lines, line);) {
+		if (line.starts_with(prefix)) {
+			values.push_back(line.substr(prefix.size()));
+		}
+	}
+	return values;
+}
+
 void RequireTimingValidationError(const auto& invoke) { REQUIRE_THROWS_AS(invoke(), ses::SessionError); }
 } // namespace
 
@@ -137,4 +152,37 @@ TEST_CASE("run spawns child and forwards argv after --", "[unit][ci][cli]")
 	INFO(run.combinedOutput);
 	REQUIRE_FALSE(run.combinedOutput.contains("Usage: presentmon [OPTIONS]"));
 	REQUIRE(run.combinedOutput.contains("-height 360 path_ok"));
+}
+
+TEST_CASE("run replaces and composes injected child environment", "[unit][ci][cli][environment]")
+{
+	const std::vector<std::string> cmd{
+		PMON_PRESENTMON_EXE, "--duration", "0.05", "--", "/usr/bin/env",
+	};
+	auto environment = FastPresentMonTestEnv();
+	environment.emplace_back("LD_LIBRARY_PATH", "/existing/lib");
+	environment.emplace_back("VK_LAYER_PATH", "/existing/layers");
+	environment.emplace_back("VK_ADD_LAYER_PATH", "/additional/layers");
+	environment.emplace_back("VK_INSTANCE_LAYERS", "VK_LAYER_EXISTING:VK_LAYER_PMON_present");
+	environment.emplace_back("PMON_EVENT_SOCKET", "@stale/socket");
+
+	const auto run = RunCommand(cmd, environment);
+	INFO(run.combinedOutput);
+	REQUIRE(run.exitCode == 0);
+
+	const auto libraryPaths = OutputEnvironmentValues(run.combinedOutput, "LD_LIBRARY_PATH");
+	const auto layerPaths = OutputEnvironmentValues(run.combinedOutput, "VK_LAYER_PATH");
+	const auto additionalLayerPaths = OutputEnvironmentValues(run.combinedOutput, "VK_ADD_LAYER_PATH");
+	const auto instanceLayers = OutputEnvironmentValues(run.combinedOutput, "VK_INSTANCE_LAYERS");
+	const auto eventSockets = OutputEnvironmentValues(run.combinedOutput, "PMON_EVENT_SOCKET");
+
+	REQUIRE(libraryPaths.size() == 1);
+	REQUIRE(libraryPaths.front().ends_with(":/existing/lib"));
+	REQUIRE(layerPaths.size() == 1);
+	REQUIRE(layerPaths.front().ends_with(":/existing/layers"));
+	REQUIRE(additionalLayerPaths.size() == 1);
+	REQUIRE(additionalLayerPaths.front().ends_with(":/additional/layers"));
+	REQUIRE(instanceLayers == std::vector<std::string>{"VK_LAYER_PMON_present:VK_LAYER_EXISTING"});
+	REQUIRE(eventSockets.size() == 1);
+	REQUIRE(eventSockets.front() != "@stale/socket");
 }
