@@ -20,6 +20,7 @@ add_executable(presentmon_linux_unit_tests
   capture_signal_toggle_test.cpp
   capture_sighup_test.cpp
   layer_log_test.cpp
+  vklayer_manifest_test.cpp
   telemetry_parse_test.cpp
   telemetry_frame_csv_test.cpp
   telemetry_fdinfo_gather_test.cpp
