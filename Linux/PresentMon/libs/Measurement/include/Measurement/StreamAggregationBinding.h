@@ -64,8 +64,8 @@ inline constexpr StreamAggregationBinding kFrameEssentialSegmentSample{
 } // namespace aggb
 } // namespace pmon::lin::msr
 
-// Future enhancements (not implemented):
-// - Retire/drop in-progress frames held longer than a timeout (e.g. 500 ms or N frames) when an essential event
-//   never arrives, so stalled groups cannot block frame CSV output indefinitely.
-// - After all essential frame events are received, hold completion for a grace window (milliseconds or frame count)
-//   so optional frame streams can arrive before finalize; session/catalog may override provider essentiality.
+// FrameRecordCollector releases frames in GroupId order; incomplete heads flush after a hold timeout (default 1500 ms)
+// with a warning. Future: grace window after essentials so optional frame streams can arrive before finalize;
+// session/catalog may override provider essentiality. Other potential directions (not planned): present-start
+// ordering, late GroupId staging via an adapter listener, MPSC queue + single consumer — see
+// docs/MEASUREMENT_AND_METRICS_ARCHITECTURE.md (Aggregation layer, frame correlation).

@@ -7,10 +7,9 @@
 #include "StreamRegistry.h"
 #include <Measurement/IEventSink.h>
 #include <Measurement/StreamEvent.h>
-#include "StreamFormatPresets.h"
-#include "StreamPollPresets.h"
 
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -83,5 +82,7 @@ private:
 	std::unordered_set<StreamId, std::hash<StreamId>> upstreamStreamIds_;
 	/// Latest static upstream values keyed by catalog id and logical device scope.
 	std::unordered_map<StaticCacheKey_, StreamPayload, StaticCacheKeyHash_> staticUpstreamCache_;
+	/// Serializes upstream event processing across independent producer threads.
+	mutable std::mutex upstreamEventMutex_;
 };
 } // namespace pmon::lin::msr

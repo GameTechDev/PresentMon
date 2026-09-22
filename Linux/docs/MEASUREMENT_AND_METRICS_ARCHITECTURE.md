@@ -2,7 +2,7 @@
 
 Design authority for PresentMon-Linux: observation, device correlation, aggregation, session orchestration, and export. Maps to `PresentMon/libs/` and each module’s public headers under `include/<Module>/`.
 
-Registry resolve runs on the **per-workload** `StreamCoordinator` at first **`GetStreamCatalog()`** / **`SubscribeToStreams`** using PresentMon’s own **`WorkloadPid`** for discovery probes. Primaries mark **`ProviderStreamCatalogEntry::available`**; only available rows get **`streamId`** in the merged catalog. **`CaptureSessionWorkload::ApplyLoadoutSubscriptions`** (start of **`RunEpisode`**) subscribes the loadout to segment sinks after presenter lock when required. Frame rows are gated with **`CaptureSessionSegment::BeginRecording`** / **`EndRecording`** (**`FrameRecordCollector::SetFrameRecordingEnabled`**). Locked presenter PID comes from **`VulkanCaptureHost`**; static **`#workload_pid`** follows activation.
+Registry resolve runs on the **per-workload** `StreamCoordinator` at first **`GetStreamCatalog()`** / **`SubscribeToStreams`** using PresentMon’s own **`WorkloadPid`** for discovery probes. Primaries mark **`ProviderStreamCatalogEntry::available`**; only available rows get **`streamId`** in the merged catalog. **`CaptureSessionWorkload::ApplyLoadoutSubscriptions`** (start of **`RunEpisode`**) subscribes the loadout to **`FrameRecordCollector`** and **`SegmentSummaryAccumulator`** after presenter lock when required. Frame rows are gated with **`CaptureSessionSegment::BeginRecording`** / **`EndRecording`** (**`FrameRecordCollector::SetFrameRecordingEnabled`**). Locked presenter PID comes from **`VulkanCaptureHost`**; static **`#workload_pid`** follows activation.
 
 ---
 
@@ -227,8 +227,8 @@ Public types live under `PresentMon/libs/Measurement/include/Measurement/`. The 
 ```text
 StreamEvent {
   eventId     : EventId
-  groupId     : GroupId       // session-local frame/group correlation; 0 = unused
-  activityId  : ActivityId   // session-local activity instance (e.g. present start/end pair); 0 = unused
+  groupId     : GroupId       // process-wide frame/group correlation; 0 = unused
+  activityId  : ActivityId   // process-wide activity instance (e.g. present start/end pair); 0 = unused
   streamId    : StreamId      // opaque subscribed stream handle
   timestampNs : TimestampNs   // CLOCK_MONOTONIC; 0 when a provider has no sample time (e.g. #swapchain_handle)
   value       : StreamPayload (double | uint64 | uint32 | int32 | string)
@@ -251,9 +251,27 @@ Rules:
 - **0** means none / unused (default for polls, derived metrics, swapchain handle, and other non-activity streams).
 - **`GroupId`** still bundles frame-scoped measurements (present timing auxiliaries, swapchain handle, derived fps on that group). **`ActivityId`** is finer-grained pairing for activity legs; a frame **`GroupId`** may carry several **`ActivityId`** values over time, and present start/end share one **`ActivityId`** per present while sharing the frame **`GroupId`** with **`#time_in_present_ms`** and **`#swapchain_handle`**.
 
-Allocation is session-local (like **`GroupId`** / **`EventId`**) and resets with coordinator session event state.
+Allocation is process-wide (like **`GroupId`** / **`EventId`**) and does not reset between coordinator activation passes. Counters live in process-wide atomics (`StreamEventIds`), so concurrent producers allocate unique ids without sharing coordinator lifecycle state.
 
 Hot-path code uses **`StreamId`** only (not catalog strings or internal registry types). Session maps **`StreamId`** to catalog ids from the loadout at subscribe time.
+
+### Event delivery concurrency
+
+Measurement does **not** serialize all **`StreamEvent`** delivery on one global lock. IPC present ingest, poll scheduler wakes, and derived emissions may overlap in time. Guarantees:
+
+| Layer | Synchronization | Role |
+| --- | --- | --- |
+| **`StreamCoordinatorImpl::resolveMutex_`** | `std::recursive_mutex` | Registry resolve, subscription records, and provider activation/deactivation orchestration (not fan-out). |
+| **`PollScheduler`** | callback gate + `std::mutex` | Activation takes the callback gate while provider lifecycle state changes; the scheduler rechecks cancellation after acquiring the gate. |
+| **`CoordinatorRouterSink::routeMutex_`** | `std::shared_mutex` | Primary dispatch holds shared access for derived pre-sinks and subscriber fan-out. Route rebuild and provider reconfiguration take exclusive access and block until in-flight fan-out releases shared locks. |
+| **`StreamEventIds`** | `std::atomic` counters | **`EventId`**, **`GroupId`**, **`ActivityId`** allocation across concurrent producers. |
+| **`FrameRecordCollector`** | `std::mutex` | All collector mutation and **`Records()`** snapshot. |
+| **`SegmentSummaryAccumulator`** | `std::mutex` | Rollups and **`BuildSummary()`**. |
+| **`DerivedStreamProviderBase`** | `std::mutex` | Upstream **`OnEvent`** handling (derived outputs). |
+
+**`IEventSink`** contract: implementations may see concurrent **`OnEvent`** from **different** **`StreamId`** values. Delivery for a **single** **`StreamId`** is serial in production: present fields run on one IPC thread, poll callbacks run on one scheduler thread, and activation pauses scheduler callbacks before synchronous bootstrap sampling. Aggregation sinks still synchronize internally.
+
+Providers emit through **`CoordinatorRouterSink`**, which runs derived pre-sinks for one primary event before fan-out to subscribers on that same call stack (per event, not globally ordered across events).
 
 ### StreamCoordinator (public API)
 
@@ -457,7 +475,28 @@ Providers declare **`StreamAggregationBinding`** on each catalog row (`participa
 3. **Segment** streams maintain timestamped sample history; at frame completion the nearest sample to **`frameAnchorTimeMs`** is copied into **`associatedMetrics`**, along with static export seeds.
 4. Frame streams with **`segmentSampleEachEvent`** (e.g. **`#time_in_present_ms`**) are rolled up by **`SegmentSummaryAccumulator`**, not duplicated in the collector’s segment latch path.
 
-**Future (not implemented):** drop in-progress frames held longer than a timeout (ms or frame count) when an essential event never arrives; optional grace window after all essentials before finalize so late optional frame fields can arrive.
+**Implemented (current):** ordered frame release with head-of-line blocking: pending groups flush in **`GroupId`** order when the head group satisfies all essential frame streams, or after **`incompleteFrameHoldTimeoutNs`** (default 1500 ms) with a warning. Segment polls can advance the release queue while pending groups exist.
+
+**Potential future directions (not planned, not scheduled, may never ship):**
+
+These are design sketches only. They are not commitments and should not be read as the roadmap.
+
+1. **Release order by present-start or similar timestamp instead of `GroupId`**
+   - Today, blocking order follows monotonic **`GroupId`** (Vulkan present ingest allocates one id per present and emits all frame fields on that id in one burst, so id order usually matches ingest order).
+   - An alternative would order the pending queue by **`#present_start_ms`** (or **`frameAnchorTimeMs`** once the anchor stream is known), with tie-breakers (e.g. **`GroupId`**, **`EventId`**) when timestamps collide.
+   - Motivation: CSV / user-visible chronology aligned with compositor or GPU present time if ingestion or correlation ever reorders relative to allocation order.
+   - Cost: head selection needs a sort key that may arrive after other fields; rules required for incomplete heads without anchor values and for out-of-order presents.
+
+2. **Events whose `GroupId` is unknown at first emit**
+   - **`FrameRecordCollector`** today ignores frame participation when **`groupId == 0`**; **`GroupId`** is assigned when the provider emits (see [Event model](#event-model)).
+   - A future provider or transport might emit measurements before correlation ids exist, or attach **`GroupId`** in a follow-up event.
+   - Related idea: an **interposing adapter listener** on **`IEventSink`** that buffers or stages events keyed by **`ActivityId`**, swapchain + frame index, layer message id, or similar until **`GroupId`** (and essentials) are resolved, then re-emits a complete correlated **`StreamEvent`** batch to **`FrameRecordCollector`** (or a dedicated consumer).
+   - Requires an explicit staging and merge contract; interacts with release order (group id vs present-start) and with segment vs frame participation.
+
+3. **Single consumer thread with an off-the-shelf MPSC queue**
+   - Optional future optimization if profiling shows aggregation mutex contention; not required for correctness today because **`FrameRecordCollector`** serializes with its own mutex.
+
+**Other frame-correlation ideas (still not implemented):** optional grace window after all essentials before finalize so late optional frame fields can arrive; session or catalog overrides for provider essentiality (see comment on **`StreamAggregationBinding.h`**).
 
 ### Segment summary
 
@@ -489,7 +528,7 @@ Public entry: **`RunCaptureCommand(CaptureSessionConfig)`** (`Commands.h`). Cons
 | Type | Role |
 | --- | --- |
 | **`CaptureSessionWorkload`** | **`ApplyLoadoutSubscriptions`**, static queries, **`RunEpisode`**, **`Teardown`** / **`ResetForNextGame`** |
-| **`CaptureSessionSegment`** | Dual sinks (**`FrameRecordCollector`**, **`SegmentSummaryAccumulator`**); **`BeginRecording`** / **`EndRecording`**; **`FinalizeAndWrite`** |
+| **`CaptureSessionSegment`** | Owns **`FrameRecordCollector`** and **`SegmentSummaryAccumulator`**; coordinator delivers events to each collector directly; segment handles **`BeginRecording`** / **`EndRecording`** and **`FinalizeAndWrite`** |
 | **`SessionActivation`** | **`DefaultSessionLoadout`**, **`PickSessionGpu`**, **`AppendSubscriptionsFromLoadout`**, export catalog helpers |
 
 Loadout GPU scope: **`SessionLoadout::Entry::logicalDeviceId`** after **`PickSessionGpu`**. **`CaptureSessionWorkload::SessionGpuDisplayName()`** resolves **`#gpu_device_name`** or catalog device name for CSV metadata.

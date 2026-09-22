@@ -115,9 +115,6 @@ struct VulkanCaptureHost::Impl
 		if (!presentBasedWorkloadLock_.load()) {
 			return false;
 		}
-		if (presenterPid_.load() > 0) {
-			return false;
-		}
 		const int pid = static_cast<int>(message.pid);
 		if (pid <= 0 || IsLockOnDenylistedComm_(pid)) {
 			return false;
@@ -128,7 +125,11 @@ struct VulkanCaptureHost::Impl
 		if (message.swapchainHandle == 0) {
 			return false;
 		}
-		presenterPid_.store(pid);
+		int expectedLockedPid = -1;
+		if (!presenterPid_.compare_exchange_strong(expectedLockedPid, pid, std::memory_order_acq_rel,
+												   std::memory_order_acquire)) {
+			return false;
+		}
 		spdlog::info("present-based workload lock: locked presenter pid={} on first qualifying present", pid);
 		NotifyLockedPid_(pid);
 		return true;
@@ -189,11 +190,11 @@ struct VulkanCaptureHost::Impl
 				if (DispatchIngest_(message)) {
 					if (!loggedFirstDispatchedPresent_.exchange(true)) {
 						spdlog::info("Vulkan capture host: first Present ingested pid={} swapchain=0x{:x} result={}",
-								 message.pid, message.swapchainHandle, message.vkResult);
+									 message.pid, message.swapchainHandle, message.vkResult);
 					}
 				} else if (!loggedMissingIngestHandler_.exchange(true)) {
 					spdlog::warn("Vulkan capture host: Present received before ingest handler was ready pid={}",
-							 message.pid);
+								 message.pid);
 				}
 			}
 		}
@@ -327,10 +328,8 @@ std::vector<std::string> VulkanCaptureHost::BuildLayerEnvironExtra(const std::st
 		return {};
 	}
 	std::vector<std::string> extra{
-		BuildPrependedListEnv("VK_LAYER_PATH", dir),
-		BuildPrependedListEnv("VK_ADD_LAYER_PATH", dir),
-		BuildPrependedListEnv("LD_LIBRARY_PATH", dir),
-		BuildPrependedListEnv("VK_INSTANCE_LAYERS", kLayerName),
+		BuildPrependedListEnv("VK_LAYER_PATH", dir),		 BuildPrependedListEnv("VK_ADD_LAYER_PATH", dir),
+		BuildPrependedListEnv("LD_LIBRARY_PATH", dir),		 BuildPrependedListEnv("VK_INSTANCE_LAYERS", kLayerName),
 		std::string{kPmonEventSocketEnv} + "=" + socketSpec,
 	};
 	if (layerLog != nullptr) {

@@ -12,6 +12,8 @@ class IEventSink
 public:
 	virtual ~IEventSink() = default;
 	/// Handles one emitted measurement or activity event; must not throw through provider hot paths.
+	/// Implementations may receive concurrent `OnEvent` calls from different stream ids; each stream id
+	/// is delivered serially. Aggregation sinks synchronize internally.
 	virtual void OnEvent(const StreamEvent& event) = 0;
 };
 } // namespace pmon::lin::msr

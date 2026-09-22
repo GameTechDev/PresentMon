@@ -6,6 +6,8 @@
 #include <Measurement/IEventSink.h>
 #include <Measurement/StreamEvent.h>
 
+#include <functional>
+#include <shared_mutex>
 #include <span>
 #include <vector>
 
@@ -19,8 +21,8 @@ struct SubscriptionRoute
 	StreamId streamId{};
 };
 
-/// Coordinator-owned sink that forwards each emitted event to attached consumers.
-class CoordinatorEmitSink final : public IEventSink
+/// Coordinator-owned router that forwards each emitted event to attached consumers.
+class CoordinatorRouterSink final : public IEventSink
 {
 public:
 	/// Default entry: primary provider events go through derived pre-sinks then subscribers.
@@ -31,32 +33,33 @@ public:
 	void SetDerivedPreSinks(std::span<IEventSink* const> sinks);
 	/// Per-stream subscription table rebuilt by the coordinator on subscribe/unsubscribe.
 	void SetSubscriptionRoutes(std::span<const SubscriptionRoute> routes);
-	/// Resets monotonic event/group/activity id sequences for a new capture session.
-	void ResetSessionEventState() const;
+	/// Runs provider lifecycle mutation under an exclusive route lock and clears derived pre-sinks.
+	void ReconfigureProviders(const std::function<void()>& action);
 private:
 	/// Primary path: notify derived providers first, then fan out to subscribers.
 	void DispatchFromProvider_(const StreamEvent& event);
-	/// True when \p route should receive \p event (stream id match and non-null sink).
-	[[nodiscard]] bool ShouldDeliver_(const StreamEvent& event, const SubscriptionRoute& route) const;
-	/// Delivers \p event via subscription routes; deduplicates sinks when multiple routes match.
-	void FanOutToSubscribers_(const StreamEvent& event);
+	/// Delivers one event to each matching subscriber in the supplied immutable route snapshot.
+	void FanOutToSubscribers_(const StreamEvent& event, std::span<const SubscriptionRoute> routes);
 
-	/// Active subscription routes rebuilt by the coordinator on subscribe/unsubscribe.
+	/// Shared during fan-out; exclusive during route and derived pre-sink table mutation.
+	mutable std::shared_mutex routeMutex_;
+	/// Active subscription routes rebuilt by the coordinator.
 	std::vector<SubscriptionRoute> subscriptionRoutes_;
-	/// Derived stream providers registered as pre-sinks on primary emissions.
+	/// Derived providers that receive primary events before subscriber delivery.
 	std::vector<IEventSink*> derivedPreSinks_;
 };
 
 /// Thin adapter so derived providers activate against `DispatchFromDerived` on the shared router.
-class CoordinatorDerivedEmitSink final : public IEventSink
+class CoordinatorDerivedRouterSink final : public IEventSink
 {
 public:
-	explicit CoordinatorDerivedEmitSink(CoordinatorEmitSink& router);
+	/// Binds the adapter to its coordinator-owned router.
+	explicit CoordinatorDerivedRouterSink(CoordinatorRouterSink& router);
 
-	/// Routes derived provider output without re-entering derived pre-sinks.
+	/// Routes nested derived output without re-entering derived pre-sinks.
 	void OnEvent(const StreamEvent& event) override;
 private:
-	/// Shared emit router that owns subscription routes and id allocation.
-	CoordinatorEmitSink& router_;
+	/// Router that owns route configuration and dispatch locking.
+	CoordinatorRouterSink& router_;
 };
 } // namespace pmon::lin::msr

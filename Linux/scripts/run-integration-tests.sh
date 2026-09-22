@@ -8,6 +8,8 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/graphical-session-env.sh
 source "${root}/scripts/graphical-session-env.sh"
+# shellcheck source=scripts/validation-targets-env.sh
+source "${root}/scripts/validation-targets-env.sh"
 
 build_dir=""
 ctest_args=()

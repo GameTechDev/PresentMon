@@ -78,32 +78,48 @@ SegmentSummaryAccumulator::~SegmentSummaryAccumulator() = default;
 void SegmentSummaryAccumulator::SetStreamAggregationBindings(
 	std::unordered_map<std::uint32_t, msr::StreamAggregationBinding> streamIdToBinding)
 {
+	const std::lock_guard lock(eventMutex_);
 	streamIdToBinding_ = std::move(streamIdToBinding);
 }
 
 void SegmentSummaryAccumulator::SetStreamIdToCatalogId(
 	std::unordered_map<std::uint32_t, std::string> streamIdToCatalogId)
 {
+	const std::lock_guard lock(eventMutex_);
 	streamIdToCatalogId_ = std::move(streamIdToCatalogId);
 }
 
 void SegmentSummaryAccumulator::SetStreamIdToValueFormat(
 	std::unordered_map<std::uint32_t, msr::StreamValueFormat> streamIdToValueFormat)
 {
+	const std::lock_guard lock(eventMutex_);
 	streamIdToValueFormat_ = std::move(streamIdToValueFormat);
 }
 
 void SegmentSummaryAccumulator::Clear()
 {
+	const std::lock_guard lock(eventMutex_);
 	rollups_->byStream.clear();
 	completedFrameCount_ = 0;
 }
 
-void SegmentSummaryAccumulator::SetRecordingEnabled(const bool enabled) { recordingEnabled_ = enabled; }
+void SegmentSummaryAccumulator::SetRecordingEnabled(const bool enabled)
+{
+	const std::lock_guard lock(eventMutex_);
+	recordingEnabled_ = enabled;
+}
 
-void SegmentSummaryAccumulator::SetSessionWallSeconds(const double seconds) { sessionWallSeconds_ = seconds; }
+void SegmentSummaryAccumulator::SetSessionWallSeconds(const double seconds)
+{
+	const std::lock_guard lock(eventMutex_);
+	sessionWallSeconds_ = seconds;
+}
 
-void SegmentSummaryAccumulator::SetCompletedFrameCount(const std::size_t count) { completedFrameCount_ = count; }
+void SegmentSummaryAccumulator::SetCompletedFrameCount(const std::size_t count)
+{
+	const std::lock_guard lock(eventMutex_);
+	completedFrameCount_ = count;
+}
 
 const msr::StreamAggregationBinding* SegmentSummaryAccumulator::BindingFor_(const msr::StreamId streamId) const
 {
@@ -121,6 +137,7 @@ void SegmentSummaryAccumulator::Observe_(const msr::StreamId streamId, const dou
 
 void SegmentSummaryAccumulator::OnEvent(const msr::StreamEvent& event)
 {
+	const std::lock_guard lock(eventMutex_);
 	if (!recordingEnabled_) {
 		return;
 	}
@@ -137,6 +154,7 @@ void SegmentSummaryAccumulator::OnEvent(const msr::StreamEvent& event)
 
 SegmentSummary SegmentSummaryAccumulator::BuildSummary() const
 {
+	const std::lock_guard lock(eventMutex_);
 	SegmentSummary summary{};
 	summary.context.segmentWallSeconds = sessionWallSeconds_;
 	summary.context.completedFrameCount = completedFrameCount_;

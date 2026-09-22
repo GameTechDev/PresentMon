@@ -15,7 +15,7 @@ add_executable(presentmon_linux_unit_tests
   steam_process_test.cpp
   steam_app_resolve_test.cpp
   session_capture_naming_test.cpp
-  vulkan_present_steam_lock_test.cpp
+  vulkan_capture_host_test.cpp
   capture_hotkey_binding_test.cpp
   capture_signal_toggle_test.cpp
   capture_sighup_test.cpp
@@ -54,6 +54,12 @@ add_executable(presentmon_linux_unit_tests
   telemetry_summary_csv_test.cpp
   log_format_extended_test.cpp
   session_control_waiter_test.cpp
+  poll_scheduler_test.cpp
+  coordinator_router_sink_test.cpp
+  capture_segment_fanout_test.cpp
+  stream_coordinator_test.cpp
+  derived_stream_provider_test.cpp
+  capture_session_segment_test.cpp
   session_capture_workload_policy_test.cpp
   poll_source_read_state_test.cpp
 )

@@ -9,6 +9,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <vector>
+
 namespace agg = pmon::lin::agg;
 namespace msr = pmon::lin::msr;
 
@@ -99,4 +104,39 @@ TEST_CASE("SegmentSummaryAccumulator omits streams with no samples", "[unit][ci]
 	const agg::SegmentSummary summary = accumulator.BuildSummary();
 	REQUIRE(summary.byStream.empty());
 	REQUIRE(agg::LookupStreamStats(summary, "#cpu_util_percent") == nullptr);
+}
+
+TEST_CASE("SegmentSummaryAccumulator concurrent observe and BuildSummary", "[unit][ci][telemetry]")
+{
+	agg::SegmentSummaryAccumulator accumulator;
+	const msr::StreamId streamId{60};
+	accumulator.SetStreamAggregationBindings({{streamId.value, msr::aggb::kSegmentDefault}});
+	accumulator.SetStreamIdToCatalogId({{streamId.value, "#rollup"}});
+	accumulator.SetRecordingEnabled(true);
+
+	std::atomic<bool> stop{false};
+	std::thread reader([&] {
+		while (!stop.load(std::memory_order_relaxed)) {
+			const agg::SegmentSummary summary = accumulator.BuildSummary();
+			(void)summary;
+			std::this_thread::sleep_for(std::chrono::microseconds(50));
+		}
+	});
+
+	std::vector<std::thread> writers;
+	for (int t = 0; t < 8; ++t) {
+		writers.emplace_back([&, t] {
+			for (int i = 0; i < 250; ++i) {
+				accumulator.OnEvent(MakeScalarEvent(streamId, msr::GroupId{}, static_cast<double>(t + i)));
+			}
+		});
+	}
+	for (std::thread& thread : writers) {
+		thread.join();
+	}
+	stop.store(true);
+	reader.join();
+
+	const agg::SegmentSummary finalSummary = accumulator.BuildSummary();
+	REQUIRE(finalSummary.byStream.count(streamId) > 0);
 }

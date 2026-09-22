@@ -37,7 +37,9 @@ uint64_t PollScheduler::AddSubscription(const uint64_t periodNs, SubscriptionWak
 {
 	std::lock_guard lock(mutex_);
 	const uint64_t id = nextSubscriptionId_++;
-	subscriptions_[id] = Subscription_{.periodNs = periodNs, .nextWakeNs = 0, .wakeHandler = std::move(wakeHandler)};
+	subscriptions_[id] = Subscription_{.periodNs = periodNs,
+									   .nextWakeNs = (uint64_t)MonotonicNowNs() + periodNs,
+									   .wakeHandler = std::move(wakeHandler)};
 	scheduleChanged_.notify_all();
 	return id;
 }
@@ -71,22 +73,27 @@ void PollScheduler::RequestImmediateWake(const uint64_t subscriptionId)
 	scheduleChanged_.notify_all();
 }
 
+void PollScheduler::RunWithCallbacksPaused(const std::function<void()>& action)
+{
+	const std::lock_guard callbackLock(callbackGate_);
+	action();
+}
+
 void PollScheduler::NotifyScheduleChanged() { scheduleChanged_.notify_all(); }
 
 void PollScheduler::OnTimeLocked_(const uint64_t nowNs, std::vector<DuePollWake_>& outWakes)
 {
 	for (auto& [id, sub] : subscriptions_) {
-		(void)id;
 		if (sub.periodNs == 0 || !sub.wakeHandler) {
 			continue;
 		}
 		if (sub.nextWakeNs == 0) {
-			outWakes.push_back(DuePollWake_{.handler = sub.wakeHandler, .nowNs = nowNs});
+			outWakes.push_back(DuePollWake_{.subscriptionId = id, .handler = sub.wakeHandler, .nowNs = nowNs});
 			sub.nextWakeNs = nowNs + sub.periodNs;
 			continue;
 		}
 		while (nowNs >= sub.nextWakeNs) {
-			outWakes.push_back(DuePollWake_{.handler = sub.wakeHandler, .nowNs = nowNs});
+			outWakes.push_back(DuePollWake_{.subscriptionId = id, .handler = sub.wakeHandler, .nowNs = nowNs});
 			sub.nextWakeNs += sub.periodNs;
 		}
 	}
@@ -117,6 +124,13 @@ void PollScheduler::RunLoop_()
 			OnTimeLocked_(static_cast<uint64_t>(nowNs), dueWakes);
 		}
 		for (const DuePollWake_& wake : dueWakes) {
+			const std::lock_guard callbackLock(callbackGate_);
+			{
+				const std::lock_guard lock(mutex_);
+				if (stop_ || !subscriptions_.contains(wake.subscriptionId)) {
+					continue;
+				}
+			}
 			if (wake.handler) {
 				wake.handler(wake.nowNs);
 			}

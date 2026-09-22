@@ -5,7 +5,7 @@
 #include <Measurement/StreamCatalog.h>
 #include <Measurement/StreamPollSchedule.h>
 
-#include "CoordinatorEmitSink.h"
+#include "CoordinatorRouterSink.h"
 #include "CatalogAvailabilityResolver.h"
 #include "DeviceFingerprint.h"
 #include "IStreamProvider.h"
@@ -379,12 +379,13 @@ StreamCoordinatorImpl::~StreamCoordinatorImpl()
 		captureHost_->SetLockedPidHandler({});
 		captureHost_->SetIngestHandler({});
 	}
-	DeactivateProviders_();
-	subscriptions_.clear();
 	if (emitRouter_) {
+		pollScheduler_.RunWithCallbacksPaused(
+			[this] { emitRouter_->ReconfigureProviders([this] { DeactivateProviders_(); }); });
 		emitRouter_->SetSubscriptionRoutes({});
 		emitRouter_->SetDerivedPreSinks({});
 	}
+	subscriptions_.clear();
 	requestedPeriodNsByScope_.clear();
 }
 
@@ -436,8 +437,8 @@ void StreamCoordinatorImpl::RegisterProviders(std::vector<std::unique_ptr<IStrea
 		instance.provider = std::move(provider);
 		providers_.push_back(std::move(instance));
 	}
-	emitRouter_ = std::make_unique<CoordinatorEmitSink>();
-	derivedEmitSink_ = std::make_unique<CoordinatorDerivedEmitSink>(*emitRouter_);
+	emitRouter_ = std::make_unique<CoordinatorRouterSink>();
+	derivedEmitSink_ = std::make_unique<CoordinatorDerivedRouterSink>(*emitRouter_);
 }
 
 std::optional<uint64_t> StreamCoordinatorImpl::PollPeriodForBinding_(const ResolvedStreamBinding& binding) const
@@ -690,6 +691,16 @@ bool StreamCoordinatorImpl::RegisterSubscription_(const std::string_view catalog
 	}
 	const std::optional<uint64_t> effectivePollPeriodNs =
 		ClampSubscriptionPollPeriodNs(catalogId, entry->pollSchedule, pollPeriodNs);
+	for (SubscriptionRecord_& subscription : subscriptions_) {
+		if (&subscription.sink != &sink || subscription.streamId != entry->streamId) {
+			continue;
+		}
+		if (effectivePollPeriodNs &&
+			(!subscription.pollPeriodNs || *effectivePollPeriodNs < *subscription.pollPeriodNs)) {
+			subscription.pollPeriodNs = effectivePollPeriodNs;
+		}
+		return true;
+	}
 	subscriptions_.push_back(SubscriptionRecord_{.sink = sink,
 												 .streamId = entry->streamId,
 												 .catalogId = std::string(catalogId),
@@ -701,6 +712,7 @@ bool StreamCoordinatorImpl::RegisterSubscription_(const std::string_view catalog
 
 void StreamCoordinatorImpl::SubscribeToStreams(const std::span<const StreamSubscribeRequest> requests, IEventSink& sink)
 {
+	std::lock_guard lock(resolveMutex_);
 	if (!resolved_) {
 		ResolveRegistry(MakeDiscoveryWorkloadPid());
 	}
@@ -743,6 +755,7 @@ WorkloadPid StreamCoordinatorImpl::BuildActivateWorkloadPid_() const
 
 void StreamCoordinatorImpl::ReconcileActivation_()
 {
+	std::lock_guard lock(resolveMutex_);
 	requestedPeriodNsByScope_.clear();
 	std::set<OverlapKey_, OverlapKeyLess_> required;
 
@@ -764,12 +777,12 @@ void StreamCoordinatorImpl::ReconcileActivation_()
 	ExpandRequiredWithDerivedInputs_(required);
 
 	if (required.empty()) {
-		DeactivateProviders_();
+		pollScheduler_.RunWithCallbacksPaused(
+			[this] { emitRouter_->ReconfigureProviders([this] { DeactivateProviders_(); }); });
 		return;
 	}
 
 	const WorkloadPid workloadPid = BuildActivateWorkloadPid_();
-	DeactivateProviders_();
 	ApplyActivation_(workloadPid, required);
 }
 
@@ -815,57 +828,61 @@ void StreamCoordinatorImpl::DeactivateProviders_()
 void StreamCoordinatorImpl::ApplyActivation_(const WorkloadPid workloadPid,
 											 const std::set<OverlapKey_, OverlapKeyLess_>& required)
 {
-	emitRouter_->ResetSessionEventState();
 	std::size_t activatedStreamCount = 0;
-	// Primary providers emit through the main router (derived pre-sinks run first).
-	for (auto& instance : providers_) {
-		if (dynamic_cast<IDerivedStreamProvider*>(instance.provider.get()) != nullptr) {
-			continue;
-		}
-		instance.activeBindings.clear();
-		for (const auto& binding : instance.bindings) {
-			const OverlapKey_ key{.logicalDeviceId = binding.logicalDeviceId, .catalogId = binding.catalogId};
-			if (!required.contains(key)) {
-				continue;
-			}
-			instance.activeBindings.push_back(binding);
-			instance.provider->ActivateStreamBinding(binding, ActiveEmitSink_(), workloadPid,
-													 PollPeriodForBinding_(binding));
-			++activatedStreamCount;
-		}
-	}
-	// Derived providers activate against the derived-only emit adapter.
-	for (auto& instance : providers_) {
-		if (dynamic_cast<IDerivedStreamProvider*>(instance.provider.get()) == nullptr) {
-			continue;
-		}
-		instance.activeBindings.clear();
-		for (const auto& binding : instance.bindings) {
-			const OverlapKey_ key{.logicalDeviceId = binding.logicalDeviceId, .catalogId = binding.catalogId};
-			if (!required.contains(key)) {
-				continue;
-			}
-			instance.activeBindings.push_back(binding);
-			instance.provider->ActivateStreamBinding(binding, DerivedEmitSink_(), workloadPid,
-													 PollPeriodForBinding_(binding));
-			++activatedStreamCount;
-		}
-	}
+	pollScheduler_.RunWithCallbacksPaused([this, workloadPid, &required, &activatedStreamCount] {
+		emitRouter_->ReconfigureProviders([this] { DeactivateProviders_(); });
 
-	std::vector<IEventSink*> derivedSinks;
-	for (auto& instance : providers_) {
-		if (instance.activeBindings.empty()) {
-			continue;
+		// Activate derived providers first so every primary bootstrap sample sees the new derived routes.
+		for (auto& instance : providers_) {
+			if (dynamic_cast<IDerivedStreamProvider*>(instance.provider.get()) == nullptr) {
+				continue;
+			}
+			instance.activeBindings.clear();
+			for (const auto& binding : instance.bindings) {
+				const OverlapKey_ key{.logicalDeviceId = binding.logicalDeviceId, .catalogId = binding.catalogId};
+				if (!required.contains(key)) {
+					continue;
+				}
+				instance.activeBindings.push_back(binding);
+				instance.provider->ActivateStreamBinding(binding, DerivedEmitSink_(), workloadPid,
+														 PollPeriodForBinding_(binding));
+				++activatedStreamCount;
+			}
 		}
-		auto* derived = dynamic_cast<IDerivedStreamProvider*>(instance.provider.get());
-		if (derived == nullptr) {
-			continue;
+
+		std::vector<IEventSink*> derivedSinks;
+		for (auto& instance : providers_) {
+			if (instance.activeBindings.empty()) {
+				continue;
+			}
+			auto* derived = dynamic_cast<IDerivedStreamProvider*>(instance.provider.get());
+			if (derived == nullptr) {
+				continue;
+			}
+			if (auto* sink = dynamic_cast<IEventSink*>(derived)) {
+				derivedSinks.push_back(sink);
+			}
 		}
-		if (auto* sink = dynamic_cast<IEventSink*>(derived)) {
-			derivedSinks.push_back(sink);
+		emitRouter_->SetDerivedPreSinks(derivedSinks);
+
+		// Primary activation can emit bootstrap samples after derived routing is complete.
+		for (auto& instance : providers_) {
+			if (dynamic_cast<IDerivedStreamProvider*>(instance.provider.get()) != nullptr) {
+				continue;
+			}
+			instance.activeBindings.clear();
+			for (const auto& binding : instance.bindings) {
+				const OverlapKey_ key{.logicalDeviceId = binding.logicalDeviceId, .catalogId = binding.catalogId};
+				if (!required.contains(key)) {
+					continue;
+				}
+				instance.activeBindings.push_back(binding);
+				instance.provider->ActivateStreamBinding(binding, ActiveEmitSink_(), workloadPid,
+														 PollPeriodForBinding_(binding));
+				++activatedStreamCount;
+			}
 		}
-	}
-	emitRouter_->SetDerivedPreSinks(derivedSinks);
+	});
 
 	pollScheduler_.NotifyScheduleChanged();
 	active_ = true;

@@ -6,21 +6,12 @@
 #include <Measurement/StreamEvent.h>
 
 namespace pmon::lin::msr {
-/// Resets the process-wide monotonic stream event id counter (new capture session).
-void ResetStreamEventIdSequence();
-
-/// Allocates the next session-local `EventId`.
+/// Allocates the next process-wide `EventId`.
 [[nodiscard]] EventId AllocateStreamEventId();
 
-/// Resets the group id counter used to correlate related events.
-void ResetGroupIdSequence();
-
-/// Allocates the next `GroupId`.
+/// Allocates the next process-wide `GroupId`.
 [[nodiscard]] GroupId AllocateGroupId();
 
-/// Resets the activity id counter for nested work attribution.
-void ResetActivityIdSequence();
-
-/// Allocates the next `ActivityId`.
+/// Allocates the next process-wide `ActivityId`.
 [[nodiscard]] ActivityId AllocateActivityId();
 } // namespace pmon::lin::msr

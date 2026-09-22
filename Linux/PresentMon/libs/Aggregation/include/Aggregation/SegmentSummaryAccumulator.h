@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 
@@ -43,5 +44,7 @@ private:
 	double sessionWallSeconds_ = 0.0;
 	std::size_t completedFrameCount_ = 0;
 	bool recordingEnabled_ = false;
+	/// Serializes configuration, event mutation, and summary snapshots.
+	mutable std::mutex eventMutex_;
 };
 } // namespace pmon::lin::agg
