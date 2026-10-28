@@ -3,6 +3,7 @@
 
 add_library(pmon_provider_intel_hwmon STATIC
   src/IntelGpuHwmonCommon.cpp
+  src/IntelGpuVramTotalQuery.cpp
   src/I915GpuHwmonStreamProvider.cpp
   src/XeGpuHwmonStreamProvider.cpp
   src/CpuHwmonStreamProvider.cpp

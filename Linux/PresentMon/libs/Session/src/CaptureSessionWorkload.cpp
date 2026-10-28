@@ -104,14 +104,30 @@ void CaptureSessionWorkload::EnablePresentBasedWorkloadLockWithBlocklist()
 	captureHost_.SetPresentBasedWorkloadLock(true);
 }
 
+void CaptureSessionWorkload::EnsureMeasurementCoordinator_()
+{
+	if (!coordinator_) {
+		coordinator_ = msr::StreamCoordinator::CreateWithCoreProviders(&captureHost_);
+	}
+}
+
+void CaptureSessionWorkload::MaterializeLockedWorkloadStaticExports_()
+{
+	EnsureMeasurementCoordinator_();
+	if (const std::optional<int> lockedPid = captureHost_.LockedPresenterPid()) {
+		coordinator_->MaterializeWorkloadStaticStreams(*lockedPid);
+	}
+	const msr::StreamCatalog catalog = coordinator_->GetStreamCatalog();
+	frameExportColumns_ = BuildFrameExportColumns(catalog, loadoutPlan_.loadout, sessionGpuId_, *coordinator_,
+												  config_.outputOptions.allFrameCsvColumns);
+}
+
 void CaptureSessionWorkload::ApplyLoadoutSubscriptions(CaptureSessionSegment& segment)
 {
 	if (workloadSubscriptionsActive_) {
 		return;
 	}
-	if (!coordinator_) {
-		coordinator_ = msr::StreamCoordinator::CreateWithCoreProviders(&captureHost_);
-	}
+	MaterializeLockedWorkloadStaticExports_();
 	const msr::StreamCatalog catalog = coordinator_->GetStreamCatalog();
 	streamIdToCatalogId_.clear();
 	AppendSubscriptionsFromLoadout(*coordinator_, segment.FrameCollector(), loadoutPlan_.loadout, catalog,
@@ -182,16 +198,7 @@ void CaptureSessionWorkload::SnapshotLockedWorkloadIdentity()
 
 void CaptureSessionWorkload::OnPresenterLocked()
 {
-	if (coordinator_) {
-		if (const std::optional<int> lockedPid = captureHost_.LockedPresenterPid()) {
-			coordinator_->MaterializeWorkloadStaticStreams(*lockedPid);
-		}
-		if (!config_.outputOptions.allFrameCsvColumns) {
-			const msr::StreamCatalog catalog = coordinator_->GetStreamCatalog();
-			frameExportColumns_ =
-				BuildFrameExportColumns(catalog, loadoutPlan_.loadout, sessionGpuId_, *coordinator_, false);
-		}
-	}
+	MaterializeLockedWorkloadStaticExports_();
 	if (measurementSegment_ && measurementSegment_->RecordingEnabled()) {
 		RefreshStaticExportSeeds(*this, *measurementSegment_, true);
 	}

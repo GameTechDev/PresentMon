@@ -85,10 +85,14 @@ for name in "${executables[@]}"; do
 	set +e
 	(
 		cd "${build_dir}"
+		unit_env=()
+		if [[ "${name}" == "presentmon_linux_unit_tests" ]]; then
+			unit_env=(SteamAppId=730 SteamGameId=730)
+		fi
 		if [[ -n "${junit_path}" ]]; then
-			"${exe}" "${ci_tag}" --reporter junit --out "${junit_path}"
+			env "${unit_env[@]}" "${exe}" "${ci_tag}" --reporter junit --out "${junit_path}"
 		else
-			"${exe}" "${ci_tag}" --reporter compact --success
+			env "${unit_env[@]}" "${exe}" "${ci_tag}" --reporter compact --success
 		fi
 	)
 	step_exit=$?

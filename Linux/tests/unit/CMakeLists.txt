@@ -24,6 +24,7 @@ add_executable(presentmon_linux_unit_tests
   telemetry_parse_test.cpp
   telemetry_frame_csv_test.cpp
   telemetry_fdinfo_gather_test.cpp
+  intel_gpu_vram_total_test.cpp
   intel_xe_gt_clock_discover_test.cpp
   telemetry_rapl_gather_test.cpp
   intel_rapl_permission_test.cpp
@@ -61,6 +62,7 @@ add_executable(presentmon_linux_unit_tests
   derived_stream_provider_test.cpp
   capture_session_segment_test.cpp
   session_capture_workload_policy_test.cpp
+  capture_session_workload_steam_lock_test.cpp
   poll_source_read_state_test.cpp
 )
 target_link_libraries(presentmon_linux_unit_tests PRIVATE
@@ -75,6 +77,7 @@ target_link_libraries(presentmon_linux_unit_tests PRIVATE
 )
 target_include_directories(presentmon_linux_unit_tests PRIVATE
   ${PMON_PRODUCT_ROOT}/libs/Measurement/Providers/Common/src
+  ${PMON_PRODUCT_ROOT}/libs/Measurement/Providers/IntelHwmonProvider/src
 )
 target_compile_definitions(presentmon_linux_unit_tests PRIVATE
   PMON_PRESENTMON_EXE="$<TARGET_FILE:presentmon>"

@@ -6,7 +6,6 @@
 
 #include "IntelDrmRenderDiscover.h"
 #include "MeasurementInternalIds.h"
-#include <set>
 #include <unistd.h>
 
 namespace pmon::lin::msr::intel_fdinfo {
@@ -14,7 +13,7 @@ namespace msr = pmon::lin::msr;
 namespace {
 using pmon::lin::pcom::DiscoverIntelFdinfoPathsForDriver;
 using pmon::lin::pcom::DiscoverIntelRenderNodesForDriver;
-using pmon::lin::pcom::ReadIntelFdinfoPciBdf;
+using pmon::lin::pcom::ShouldRediscoverIntelFdinfoPaths;
 } // namespace
 
 IntelFdinfoStreamProviderBase::IntelFdinfoStreamProviderBase(PollScheduler& pollScheduler, std::string driverName,
@@ -84,8 +83,15 @@ std::vector<ProviderDeviceCatalog> IntelFdinfoStreamProviderBase::DiscoverStream
 void IntelFdinfoStreamProviderBase::ActivateStreamBinding(const ResolvedStreamBinding& binding, IEventSink& sink,
 														  WorkloadPid workloadPid, std::optional<uint64_t> pollPeriodNs)
 {
-	if (bdfByDeviceId_.empty() && !fdinfoPaths_.empty()) {
-		RepublishDeviceMapFromPaths_();
+	if (pendingFdinfoDiscoverOnActivate_) {
+		pendingFdinfoDiscoverOnActivate_ = false;
+		const int probePid = ProbePid_(workloadPid);
+		if (probePid > 0) {
+			const uint64_t nowNs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+															 std::chrono::steady_clock::now().time_since_epoch())
+															 .count());
+			RediscoverFdinfoPathsForWorkload_(nowNs, probePid);
+		}
 	}
 	gatherSession_.SetPaths(fdinfoPaths_);
 	StreamProviderBase::ActivateStreamBinding(binding, sink, workloadPid, pollPeriodNs);
@@ -96,42 +102,58 @@ void IntelFdinfoStreamProviderBase::DeactivateAllBindings()
 	gatherSession_.Close();
 	lastGatherNs_ = 0;
 	lastGatherResult_.clear();
+	pendingFdinfoDiscoverOnActivate_ = true;
 	StreamProviderBase::DeactivateAllBindings();
 }
 
 void IntelFdinfoStreamProviderBase::OnBoundWorkloadPidChanged(WorkloadPid workloadPid)
 {
 	fdinfoPaths_.clear();
-	bdfByDeviceId_.clear();
 	lastGatherNs_ = 0;
+	lastFdinfoDiscoverNs_ = 0;
 	lastGatherResult_.clear();
 	gatherSession_.Close();
+	pendingFdinfoDiscoverOnActivate_ = false;
 	if (workloadPid) {
-		fdinfoPaths_ = DiscoverIntelFdinfoPathsForDriver(workloadPid.value, "/proc", driverName_);
+		const uint64_t nowNs = static_cast<uint64_t>(
+			std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+				.count());
+		RediscoverFdinfoPathsForWorkload_(nowNs, workloadPid.value);
 		gatherSession_.SetPaths(fdinfoPaths_);
-		RepublishDeviceMapFromPaths_();
 	}
 }
 
-void IntelFdinfoStreamProviderBase::RepublishDeviceMapFromPaths_()
+void IntelFdinfoStreamProviderBase::MaybeRefreshFdinfoPaths_(const uint64_t nowNs)
 {
-	bdfByDeviceId_.clear();
-	ProviderDeviceId nextDeviceId{1};
-	std::set<std::string> seenBdf;
-	for (const auto& path : fdinfoPaths_) {
-		const auto bdf = ReadIntelFdinfoPciBdf(path);
-		if (!bdf || seenBdf.contains(*bdf)) {
-			continue;
-		}
-		seenBdf.insert(*bdf);
-		bdfByDeviceId_[nextDeviceId] = *bdf;
-		nextDeviceId = ProviderDeviceId{nextDeviceId.value + 1};
+	const WorkloadPid workloadPid = BoundWorkloadPid();
+	if (!workloadPid || workloadPid.value <= 0) {
+		return;
 	}
+	if (!ShouldRediscoverIntelFdinfoPaths(nowNs, lastFdinfoDiscoverNs_)) {
+		return;
+	}
+	lastFdinfoDiscoverNs_ = nowNs;
+	const auto discovered = DiscoverIntelFdinfoPathsForDriver(workloadPid.value, "/proc", driverName_);
+	if (discovered == fdinfoPaths_) {
+		return;
+	}
+	fdinfoPaths_ = discovered;
+	gatherSession_.SetPaths(fdinfoPaths_);
+}
+
+void IntelFdinfoStreamProviderBase::RediscoverFdinfoPathsForWorkload_(const uint64_t nowNs, const int workloadPid)
+{
+	if (workloadPid <= 0) {
+		return;
+	}
+	lastFdinfoDiscoverNs_ = nowNs;
+	fdinfoPaths_ = DiscoverIntelFdinfoPathsForDriver(workloadPid, "/proc", driverName_);
 }
 
 const std::map<std::string, pmon::lin::pcom::IntelFdinfoGpuState>& IntelFdinfoStreamProviderBase::GpusForPollWake_(
 	uint64_t nowNs)
 {
+	MaybeRefreshFdinfoPaths_(nowNs);
 	if (lastGatherNs_ != nowNs) {
 		lastGatherNs_ = nowNs;
 		lastGatherResult_ = gatherSession_.Gather();
@@ -153,6 +175,7 @@ PollBootstrapKind IntelFdinfoStreamProviderBase::PollBootstrapKindForBinding_(
 
 void IntelFdinfoStreamProviderBase::OnPollStream_(StreamId streamId, uint64_t nowNs)
 {
+	MaybeRefreshFdinfoPaths_(nowNs);
 	const auto* binding = FindBinding(streamId);
 	if (binding == nullptr || !binding->providerDeviceId || fdinfoPaths_.empty()) {
 		return;

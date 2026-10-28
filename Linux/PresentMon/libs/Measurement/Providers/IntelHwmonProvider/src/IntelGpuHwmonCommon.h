@@ -39,6 +39,8 @@ struct IntelGpuHwmonBindingPaths
 	std::string memClockMaxPath;
 	/// Power cap sysfs node (micro-watts), when available.
 	std::string powerCapPath;
+	/// Power max sysfs node (micro-watts) when cap is unavailable.
+	std::string powerLimitMaxPath;
 	/// Total VRAM from drm mem_info (bytes), when available.
 	std::string vramTotalPath;
 };

@@ -162,6 +162,42 @@ TEST_CASE("xe RCS util load matches delta ratio sum", "[unit][ci][telemetry][fdi
 	REQUIRE(load == 10.0);
 }
 
+TEST_CASE("fdinfo gather uses drm-total-local0 when resident fields absent", "[unit][ci][telemetry][fdinfo]")
+{
+	std::map<std::string, pcom::IntelFdinfoGpuState> byBdf;
+	const std::string text = "drm-driver: i915\n"
+							 "drm-pdev: 0000:00:02.0\n"
+							 "drm-client-id: 3\n"
+							 "drm-total-local0: 4194304\n";
+	pcom::MergeIntelFdinfoText(text, byBdf);
+	REQUIRE(byBdf.size() == 1);
+	REQUIRE(byBdf.at("0000:00:02.0").vramBytes == 4'194'304);
+}
+
+TEST_CASE("fdinfo gather prefers resident vram over drm-total-local0", "[unit][ci][telemetry][fdinfo]")
+{
+	std::map<std::string, pcom::IntelFdinfoGpuState> byBdf;
+	const std::string text = "drm-driver: i915\n"
+							 "drm-pdev: 0000:00:02.0\n"
+							 "drm-client-id: 4\n"
+							 "drm-resident-local0: 1048576\n"
+							 "drm-total-local0: 4194304\n";
+	pcom::MergeIntelFdinfoText(text, byBdf);
+	REQUIRE(byBdf.at("0000:00:02.0").vramBytes == 1'048'576);
+}
+
+TEST_CASE("fdinfo gather prefers resident vram when total lines appear first", "[unit][ci][telemetry][fdinfo]")
+{
+	std::map<std::string, pcom::IntelFdinfoGpuState> byBdf;
+	const std::string text = "drm-driver: i915\n"
+							 "drm-pdev: 0000:00:02.0\n"
+							 "drm-client-id: 5\n"
+							 "drm-total-local0: 4194304\n"
+							 "drm-resident-local0: 1048576\n";
+	pcom::MergeIntelFdinfoText(text, byBdf);
+	REQUIRE(byBdf.at("0000:00:02.0").vramBytes == 1'048'576);
+}
+
 TEST_CASE("fdinfo gather reads engine counter from i915 fdinfo", "[unit][ci][telemetry][fdinfo]")
 {
 	const auto procRoot = TempProcRoot();

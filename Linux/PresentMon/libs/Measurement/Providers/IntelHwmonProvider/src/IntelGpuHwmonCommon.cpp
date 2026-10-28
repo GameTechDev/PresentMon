@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "IntelGpuHwmonCommon.h"
+#include "IntelGpuVramTotalQuery.h"
 
 #include "Parse.h"
 #include "PollSourceReadState.h"
@@ -14,7 +15,6 @@
 #include <cstddef>
 #include <dirent.h>
 #include <fstream>
-#include <spdlog/spdlog.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -129,6 +129,7 @@ void ApplyI915Paths_(const std::string& hwmonPath, const std::string& bdf, Intel
 	paths.coreClockMaxPath = hwmonPath + "/freq1_max";
 	paths.memClockMaxPath = hwmonPath + "/freq2_max";
 	paths.powerCapPath = hwmonPath + "/power1_cap";
+	paths.powerLimitMaxPath = hwmonPath + "/power1_max";
 	paths.vramTotalPath = "/sys/bus/pci/devices/" + bdf + "/mem_info_vram_total";
 }
 
@@ -142,7 +143,22 @@ void ApplyXePaths_(const std::string& hwmonPath, const std::string& bdf, IntelGp
 	paths.coreClockMaxPath.clear();
 	paths.memClockMaxPath = hwmonPath + "/freq2_max";
 	paths.powerCapPath = hwmonPath + "/power2_cap";
+	paths.powerLimitMaxPath = hwmonPath + "/power2_max";
 	paths.vramTotalPath = "/sys/bus/pci/devices/" + bdf + "/mem_info_vram_total";
+}
+
+[[nodiscard]] bool VramTotalProbeOk_(const IntelGpuHwmonBindingPaths& paths, const std::string& driverName)
+{
+	if (PathReadable_(paths.vramTotalPath)) {
+		return true;
+	}
+	const std::string cardPath = "/dev/dri/by-path/pci-" + paths.pciBdf + "-card";
+	return PathReadable_(cardPath) && (driverName == "i915" || driverName == "xe");
+}
+
+[[nodiscard]] bool PowerLimitProbeOk_(const IntelGpuHwmonBindingPaths& paths)
+{
+	return PathReadable_(paths.powerCapPath) || PathReadable_(paths.powerLimitMaxPath);
 }
 } // namespace
 
@@ -216,8 +232,8 @@ std::vector<ProviderDeviceCatalog> IntelGpuHwmonStreamProviderBase::DiscoverStre
 									ReadGpuFrequencyMhz_({paths.coreClockMaxPath}).has_value();
 		const bool memClockOk = ReadUint64File_(paths.memClockPath).has_value();
 		const bool memClockMaxOk = ReadUint64File_(paths.memClockMaxPath).has_value();
-		const bool vramTotalOk = PathReadable_(paths.vramTotalPath);
-		const bool powerCapOk = PathReadable_(paths.powerCapPath);
+		const bool vramTotalOk = VramTotalProbeOk_(paths, driverName_);
+		const bool powerCapOk = PowerLimitProbeOk_(paths);
 
 		ProviderDeviceCatalog device{};
 		const ProviderDeviceId deviceId = nextDeviceId;
@@ -435,6 +451,7 @@ void IntelGpuHwmonStreamProviderBase::OpenStaticPaths_(const IntelGpuHwmonBindin
 		EnsureFileOpen_(paths.memClockMaxPath);
 	} else if (catalogId == "#gpu_power_limit_w") {
 		EnsureFileOpen_(paths.powerCapPath);
+		EnsureFileOpen_(paths.powerLimitMaxPath);
 	} else if (catalogId == "#gpu_vram_total_bytes") {
 		EnsureFileOpen_(paths.vramTotalPath);
 	}
@@ -460,19 +477,19 @@ std::optional<StreamPayload> IntelGpuHwmonStreamProviderBase::QueryStaticFromPat
 		return std::nullopt;
 	}
 	if (binding.catalogId == "#gpu_power_limit_w") {
-		if (!paths.powerCapPath.empty()) {
-			if (const auto powerUw = ReadUint64Path_(paths.powerCapPath)) {
-				return static_cast<double>(*powerUw) / 1'000'000.0;
-			}
+		const std::optional<uint64_t> capUw =
+			paths.powerCapPath.empty() ? std::nullopt : ReadUint64Path_(paths.powerCapPath);
+		const std::optional<uint64_t> maxUw =
+			paths.powerLimitMaxPath.empty() ? std::nullopt : ReadUint64Path_(paths.powerLimitMaxPath);
+		if (const auto watts = pcom::IntelGpuPowerLimitWattsFromMicroWatts(capUw, maxUw)) {
+			return *watts;
 		}
 		return std::nullopt;
 	}
 	if (binding.catalogId == "#gpu_vram_total_bytes") {
-		if (!paths.vramTotalPath.empty()) {
-			if (const auto bytes = ReadUint64Path_(paths.vramTotalPath)) {
-				return pmon::lin::msr::EncodeByteCountForFormat(static_cast<double>(*bytes),
-																::pmon::lin::pcom::fmt::kBytesExportGibi);
-			}
+		if (const auto bytes = pcom::ResolveIntelGpuVramTotalBytes(paths.pciBdf, driverName_, paths.vramTotalPath)) {
+			return pmon::lin::msr::EncodeByteCountForFormat(static_cast<double>(*bytes),
+															::pmon::lin::pcom::fmt::kBytesExportGibi);
 		}
 		return std::nullopt;
 	}

@@ -57,7 +57,8 @@ protected:
 	virtual void PollGpuUtilForBdf_(const ResolvedStreamBinding& utilBinding, const std::string& pciBdf,
 									const pmon::lin::pcom::IntelFdinfoGpuState& gpu, uint64_t nowNs) = 0;
 private:
-	void RepublishDeviceMapFromPaths_();
+	void MaybeRefreshFdinfoPaths_(uint64_t nowNs);
+	void RediscoverFdinfoPathsForWorkload_(uint64_t nowNs, int workloadPid);
 
 	void OnPollStream_(StreamId streamId, uint64_t nowNs) override;
 
@@ -69,6 +70,9 @@ private:
 	std::map<ProviderDeviceId, std::string> bdfByDeviceId_;
 	pmon::lin::pcom::IntelFdinfoGatherSession gatherSession_;
 	uint64_t lastGatherNs_ = 0;
+	uint64_t lastFdinfoDiscoverNs_ = 0;
+	/// Set on deactivate; cleared after one path rescan on the next activate (same workload PID).
+	bool pendingFdinfoDiscoverOnActivate_ = false;
 	std::map<std::string, pmon::lin::pcom::IntelFdinfoGpuState> lastGatherResult_;
 };
 } // namespace pmon::lin::msr::intel_fdinfo

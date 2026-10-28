@@ -117,6 +117,48 @@ void MergeFdinfoFile(const std::string& path, std::map<std::string, IntelFdinfoG
 	}
 	return row;
 }
+
+void ApplyFdinfoVramLine(const std::string& line, uint64_t& vramBytes, const bool residentTierOnly)
+{
+	if (residentTierOnly) {
+		if (const auto mem = ParseKeyValueLine(line, "drm-resident-local0")) {
+			if (const auto bytes = ParseFdinfoMemoryBytes(*mem)) {
+				vramBytes += *bytes;
+			}
+		} else if (const auto mem = ParseKeyValueLine(line, "drm-resident-system0")) {
+			if (vramBytes == 0) {
+				if (const auto bytes = ParseFdinfoMemoryBytes(*mem)) {
+					vramBytes += *bytes;
+				}
+			}
+		} else if (const auto mem = ParseKeyValueLine(line, "drm-resident-vram0")) {
+			if (const auto bytes = ParseFdinfoMemoryBytes(*mem)) {
+				vramBytes += *bytes;
+			}
+		} else if (const auto mem = ParseKeyValueLine(line, "drm-resident-gtt")) {
+			if (vramBytes == 0) {
+				if (const auto bytes = ParseFdinfoMemoryBytes(*mem)) {
+					vramBytes += *bytes;
+				}
+			}
+		}
+		return;
+	}
+	if (vramBytes != 0) {
+		return;
+	}
+	if (const auto mem = ParseKeyValueLine(line, "drm-total-local0")) {
+		if (const auto bytes = ParseFdinfoMemoryBytes(*mem)) {
+			vramBytes += *bytes;
+		}
+	} else if (const auto mem = ParseKeyValueLine(line, "drm-total-system0")) {
+		if (vramBytes == 0) {
+			if (const auto bytes = ParseFdinfoMemoryBytes(*mem)) {
+				vramBytes += *bytes;
+			}
+		}
+	}
+}
 } // namespace
 
 void MergeIntelFdinfoText(const std::string& text, std::map<std::string, IntelFdinfoGpuState>& byBdf)
@@ -138,26 +180,25 @@ void MergeIntelFdinfoText(const std::string& text, std::map<std::string, IntelFd
 			pciBdf = *pdev;
 		} else if (const auto engine = ParseUint64Line(line, "drm-engine-render")) {
 			engineNs += *engine;
-		} else if (const auto mem = ParseKeyValueLine(line, "drm-resident-local0")) {
-			if (const auto bytes = ParseFdinfoMemoryBytes(*mem)) {
-				vramBytes += *bytes;
+		}
+	}
+
+	stream.clear();
+	stream.seekg(0);
+	while (std::getline(stream, line)) {
+		if (line.empty() || line[0] == ' ' || line[0] == '\t') {
+			continue;
+		}
+		ApplyFdinfoVramLine(line, vramBytes, true);
+	}
+	if (vramBytes == 0) {
+		stream.clear();
+		stream.seekg(0);
+		while (std::getline(stream, line)) {
+			if (line.empty() || line[0] == ' ' || line[0] == '\t') {
+				continue;
 			}
-		} else if (const auto mem = ParseKeyValueLine(line, "drm-resident-system0")) {
-			if (vramBytes == 0) {
-				if (const auto bytes = ParseFdinfoMemoryBytes(*mem)) {
-					vramBytes += *bytes;
-				}
-			}
-		} else if (const auto mem = ParseKeyValueLine(line, "drm-resident-vram0")) {
-			if (const auto bytes = ParseFdinfoMemoryBytes(*mem)) {
-				vramBytes += *bytes;
-			}
-		} else if (const auto mem = ParseKeyValueLine(line, "drm-resident-gtt")) {
-			if (vramBytes == 0) {
-				if (const auto bytes = ParseFdinfoMemoryBytes(*mem)) {
-					vramBytes += *bytes;
-				}
-			}
+			ApplyFdinfoVramLine(line, vramBytes, false);
 		}
 	}
 

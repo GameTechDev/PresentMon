@@ -190,6 +190,9 @@ void CaptureSession::RunCaptureLoop_(const pid_t supervisorPid)
 					!workload.PresentingWorkloadPid()) {
 					spdlog::warn("SIGHUP ignored: no active game target to terminate");
 				}
+				if (control == cap::CaptureControlEvent::Shutdown) {
+					break;
+				}
 				if (control == cap::CaptureControlEvent::SupervisorExit) {
 					const std::optional<int> exitCode = control_.SupervisorExitCode();
 					if (multi) {
@@ -207,7 +210,7 @@ void CaptureSession::RunCaptureLoop_(const pid_t supervisorPid)
 					}
 					break;
 				}
-				if (!multi && IsShutdownPending_()) {
+				if (IsShutdownPending_()) {
 					break;
 				}
 			}
@@ -233,8 +236,8 @@ void CaptureSession::RunCaptureLoop_(const pid_t supervisorPid)
 			if (lockedPid) {
 				spdlog::info("capture session: locked presenter pid={}", *lockedPid);
 			}
-			workload.SnapshotLockedWorkloadIdentity();
 			workload.OnPresenterLocked();
+			workload.SnapshotLockedWorkloadIdentity();
 			lockedIdentitySnapshot = workload.LockedWorkloadIdentitySnapshot();
 			if (multi && lockedIdentitySnapshot && lockedIdentitySnapshot->steamAppId) {
 				spdlog::info("capture session: locked app id={} name='{}'", *lockedIdentitySnapshot->steamAppId,

@@ -10,6 +10,19 @@
 #include <vector>
 
 namespace pmon::lin::pcom {
+/// Rescan every 10 seconds for DRM descriptors opened after capture starts.
+inline constexpr uint64_t kIntelFdinfoRediscoverPeriodNs = 10'000'000'000ULL;
+
+/// Returns true when workload fdinfo paths should be rescanned for late-opened DRM fds.
+[[nodiscard]] constexpr bool ShouldRediscoverIntelFdinfoPaths(const uint64_t nowNs, const uint64_t lastDiscoverNs,
+															  const uint64_t periodNs = kIntelFdinfoRediscoverPeriodNs)
+{
+	if (lastDiscoverNs == 0) {
+		return false;
+	}
+	return nowNs > lastDiscoverNs && (nowNs - lastDiscoverNs) >= periodNs;
+}
+
 /// Parsed Intel GPU telemetry from one fdinfo file (map key is PCI BDF).
 struct IntelFdinfoGpuState
 {

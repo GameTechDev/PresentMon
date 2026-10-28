@@ -73,6 +73,8 @@ public:
 	~CaptureSessionWorkload() = default;
 private:
 	[[nodiscard]] bool IsPresenterProcessRunning_() const;
+	void EnsureMeasurementCoordinator_();
+	void MaterializeLockedWorkloadStaticExports_();
 	void ApplyEpisodeAutokillIfConfigured_(pid_t supervisorPid, bool endedBySighup, bool autokillAfterEpisode,
 										   CaptureWorkloadEpisodeOutcome& outcome);
 
