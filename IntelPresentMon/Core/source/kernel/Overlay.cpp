@@ -440,10 +440,21 @@ namespace p2c::kern
         const auto targetTimestamp = samplingWaiter.TargetTimeToTimestamp(waitResult.targetSec);
         pmon::Timekeeper::LockNow();
 
-        if (scheduler_.AtPoll() && !IsHidden_()) {
-            pmlog_mark mkPoll;
-            UpdateGraphData_((uint64_t)targetTimestamp);
-            pmlog_perf(clog::p::overlay)("Data update time").mark(mkPoll);
+        if (scheduler_.AtPoll()) {
+            // Headless / hideAlways still needs a liveness poll so target exit can finish capture.
+            if (IsHidden_()) {
+                if (!IsTargetLive()) {
+                    pmlog_dbg("Target found dead")
+                        .pmwatch(proc.pid)
+                        .pmwatch(proc.parentId);
+                    throw TargetLostException{};
+                }
+            }
+            else {
+                pmlog_mark mkPoll;
+                UpdateGraphData_((uint64_t)targetTimestamp);
+                pmlog_perf(clog::p::overlay)("Data update time").mark(mkPoll);
+            }
         }
         if (scheduler_.AtRender()) {
             // handle hide during move logic (show if time elapsed and now otherwise hidden)
@@ -480,14 +491,18 @@ namespace p2c::kern
                 fullPath = std::move(*pSpec->captureFullPathOverride);
             }
             else {
-                const auto folder = FR::Get().Resolve(FR::Folder::Documents, FR::capturesSubdirectory);
+                const auto folder = !pSpec->capturePath.empty()
+                    ? pSpec->capturePath
+                    : FR::Get().Resolve(FR::Folder::Documents, FR::capturesSubdirectory);
                 fullPath = std::format(L"{0}\\{1}-{3}-{2:%y}{2:%m}{2:%d}-{2:%H}{2:%M}{2:%OS}.csv",
                     folder, pSpec->captureName, now, proc.name);
             }
             // create optional path for stats file
             auto fullStatsPath = [&]() -> std::optional<std::wstring> {
                 if (pSpec->generateStats) {
-                    const auto folder = FR::Get().Resolve(FR::Folder::Documents, FR::capturesSubdirectory);
+                    const auto folder = !pSpec->capturePath.empty()
+                        ? pSpec->capturePath
+                        : FR::Get().Resolve(FR::Folder::Documents, FR::capturesSubdirectory);
                     return std::format(L"{0}\\{1}-{3}-{2:%y}{2:%m}{2:%d}-{2:%H}{2:%M}{2:%OS}-stats.csv",
                         folder, pSpec->captureName, now, proc.name);
                 }

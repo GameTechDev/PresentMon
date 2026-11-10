@@ -33,6 +33,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <atomic>
 #include <exception>
 #include <filesystem>
 
@@ -89,34 +90,92 @@ namespace kproc
 	class HeadlessKernelHandler : public p2c::kern::KernelHandler
 	{
 	public:
+		enum class StopReason : int
+		{
+			None = 0,
+			TargetExited,
+			Failure,
+		};
+
 		void OnTargetLost(uint32_t pid) override
 		{
-			std::cerr << "Target lost.\n";
+			SetStopReason_(StopReason::TargetExited);
 			stopEvent_.Set();
 		}
 		void OnOverlayDied() override
 		{
 			std::cerr << "Tracking terminated.\n";
+			SetStopReason_(StopReason::Failure);
 			stopEvent_.Set();
 		}
 		void OnPresentmonInitFailed() override
 		{
 			std::cerr << "PresentMon initialization failed. Check PresentMon service status.\n";
+			SetStopReason_(StopReason::Failure);
 			stopEvent_.Set();
 		}
 		void OnStalePidSelected() override
 		{
 			std::cerr << "Target not present.\n";
+			SetStopReason_(StopReason::Failure);
 			stopEvent_.Set();
+		}
+		StopReason GetStopReason() const
+		{
+			return stopReason_.load();
 		}
 		// data
 		::pmon::util::win::Event stopEvent_;
+	private:
+		void SetStopReason_(StopReason reason)
+		{
+			auto expected = StopReason::None;
+			stopReason_.compare_exchange_strong(expected, reason);
+		}
+		std::atomic<StopReason> stopReason_{ StopReason::None };
 	};
 
 	bool IsRedirectedStdHandle_(DWORD stdHandle)
 	{
 		const auto type = GetFileType(GetStdHandle(stdHandle));
 		return type == FILE_TYPE_PIPE || type == FILE_TYPE_DISK;
+	}
+
+	namespace
+	{
+		util::win::Event* g_captureUserStopEvent = nullptr;
+
+		BOOL WINAPI CaptureConsoleCtrlHandler_(DWORD signal)
+		{
+			if (signal == CTRL_C_EVENT || signal == CTRL_BREAK_EVENT || signal == CTRL_CLOSE_EVENT) {
+				if (g_captureUserStopEvent) {
+					g_captureUserStopEvent->Set();
+				}
+				if (signal == CTRL_CLOSE_EVENT) {
+					// Give the main thread time to finish capture teardown before the OS kills us.
+					Sleep(1000);
+				}
+				return TRUE;
+			}
+			return FALSE;
+		}
+
+		class ScopedCaptureConsoleCtrlHandler
+		{
+		public:
+			explicit ScopedCaptureConsoleCtrlHandler(util::win::Event& event)
+			{
+				g_captureUserStopEvent = &event;
+				SetConsoleCtrlHandler(CaptureConsoleCtrlHandler_, TRUE);
+			}
+			~ScopedCaptureConsoleCtrlHandler()
+			{
+				SetConsoleCtrlHandler(CaptureConsoleCtrlHandler_, FALSE);
+				g_captureUserStopEvent = nullptr;
+			}
+			ScopedCaptureConsoleCtrlHandler(const ScopedCaptureConsoleCtrlHandler&) = delete;
+			ScopedCaptureConsoleCtrlHandler& operator=(const ScopedCaptureConsoleCtrlHandler&) = delete;
+		};
 	}
 
 	bool TryAttachToParentConsole_()
@@ -312,6 +371,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 		}
 		std::optional<DWORD> captureTargetPid;
 		std::shared_ptr<util::win::Event> captureStopCommandEvent;
+		std::optional<ScopedCaptureConsoleCtrlHandler> consoleCtrlScope;
 		// do some post validation here
 		if (opt.subcCapture.Active()) {
 			// make sure target is specified
@@ -430,6 +490,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 			// Start listening before target discovery so an armed --wait-for-target
 			// capture can be cancelled with the same %q command as an active capture.
 			captureStopCommandEvent = std::make_shared<util::win::Event>();
+			consoleCtrlScope.emplace(*captureStopCommandEvent);
 			std::thread{ [captureStopCommandEvent] {
 				std::ios::sync_with_stdio(false);
 				for (std::string line; std::getline(std::cin, line);) {
@@ -829,11 +890,22 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 			}
 			const auto pid = *captureTargetPid;
 			pmlog_info("Running headless capture").pmwatch(pid);
+			auto* pHeadlessHandler = dynamic_cast<HeadlessKernelHandler*>(pKernelHandler.get());
+			if (!pHeadlessHandler) {
+				pmlog_error("Headless capture requires HeadlessKernelHandler").no_trace();
+				return -1;
+			}
 			auto fullPathOverride = opt.capOutput.AsOptional().transform([](const auto& path) {
 				return util::str::ToWide(path);
 			});
+			// Without --output, write a timestamped CSV into the process working directory.
+			std::wstring capturePath;
+			if (!fullPathOverride) {
+				capturePath = std::filesystem::current_path().wstring();
+			}
 			auto pSpec = std::make_unique<kern::OverlaySpec>(kern::OverlaySpec{
 				.pid = pid,
+				.capturePath = std::move(capturePath),
 				.captureFullPathOverride = std::move(fullPathOverride),
 				.etwFlushPeriod = 20.,
 				.manualEtwFlush = true,
@@ -846,31 +918,30 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 			std::cout << "Starting capture..." << std::endl;
 			kernel.PushSpec(std::move(pSpec));
 			kernel.SetCapture(true);
-			// wait for desired capture duration, with option to wake early on kernel signal or %q command
+			// Wait for duration, user stop (Ctrl+C / %q), or kernel stop (target exit / failure).
+			const auto ReportCaptureWaitResult_ = [&](std::optional<uint32_t> signaledIndex) {
+				if (!signaledIndex) {
+					std::cout << "Capture complete." << std::endl;
+					return;
+				}
+				if (*signaledIndex == 1) {
+					std::cout << "Capture stopped by user." << std::endl;
+					return;
+				}
+				if (pHeadlessHandler->GetStopReason() == HeadlessKernelHandler::StopReason::TargetExited) {
+					std::cout << "Capture complete." << std::endl;
+					return;
+				}
+				std::cerr << "Capture terminated prematurely." << std::endl;
+			};
 			if (opt.capDuration) {
 				const auto dur = *opt.capDuration * 1s + 0.3s;
-				auto res = util::win::WaitAnyEventFor(dur,
-					dynamic_cast<HeadlessKernelHandler*>(pKernelHandler.get())->stopEvent_,
-					*captureStopCommandEvent);
-				if (!res) {
-					std::cout << "Capture complete." << std::endl;
-				}
-				else if (*res == 1) {
-					std::cerr << "Capture terminated by %q command." << std::endl;
-				}
-				else {
-					std::cerr << "Capture terminated prematurely." << std::endl;
-				}
+				ReportCaptureWaitResult_(util::win::WaitAnyEventFor(dur,
+					pHeadlessHandler->stopEvent_, *captureStopCommandEvent));
 			}
-			else { // wait indefinitely until %q command received or kernel signal
-				if (util::win::WaitAnyEvent(
-					dynamic_cast<HeadlessKernelHandler*>(pKernelHandler.get())->stopEvent_,
-					*captureStopCommandEvent) == 1) {
-					std::cerr << "Capture terminated by %q command." << std::endl;
-				}
-				else {
-					std::cerr << "Capture terminated prematurely." << std::endl;
-				}
+			else {
+				ReportCaptureWaitResult_(util::win::WaitAnyEvent(
+					pHeadlessHandler->stopEvent_, *captureStopCommandEvent));
 			}
 			kernel.SetCapture(false);
 		}
@@ -884,3 +955,4 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 
 	return 0;
 }
+
