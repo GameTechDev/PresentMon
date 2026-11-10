@@ -143,14 +143,18 @@ namespace kproc
 
 	namespace
 	{
-		util::win::Event* g_captureUserStopEvent = nullptr;
+		util::win::Event& CaptureUserStopEvent_()
+		{
+			// Process lifetime prevents a console handler already in flight from
+			// observing a destroyed event during capture teardown.
+			static util::win::Event event;
+			return event;
+		}
 
 		BOOL WINAPI CaptureConsoleCtrlHandler_(DWORD signal)
 		{
 			if (signal == CTRL_C_EVENT || signal == CTRL_BREAK_EVENT || signal == CTRL_CLOSE_EVENT) {
-				if (g_captureUserStopEvent) {
-					g_captureUserStopEvent->Set();
-				}
+				CaptureUserStopEvent_().Set();
 				if (signal == CTRL_CLOSE_EVENT) {
 					// Give the main thread time to finish capture teardown before the OS kills us.
 					Sleep(1000);
@@ -163,15 +167,14 @@ namespace kproc
 		class ScopedCaptureConsoleCtrlHandler
 		{
 		public:
-			explicit ScopedCaptureConsoleCtrlHandler(util::win::Event& event)
+			ScopedCaptureConsoleCtrlHandler()
 			{
-				g_captureUserStopEvent = &event;
+				CaptureUserStopEvent_().Reset();
 				SetConsoleCtrlHandler(CaptureConsoleCtrlHandler_, TRUE);
 			}
 			~ScopedCaptureConsoleCtrlHandler()
 			{
 				SetConsoleCtrlHandler(CaptureConsoleCtrlHandler_, FALSE);
-				g_captureUserStopEvent = nullptr;
 			}
 			ScopedCaptureConsoleCtrlHandler(const ScopedCaptureConsoleCtrlHandler&) = delete;
 			ScopedCaptureConsoleCtrlHandler& operator=(const ScopedCaptureConsoleCtrlHandler&) = delete;
@@ -370,7 +373,6 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 			infra::util::FolderResolver::SetLogPathOverride(util::str::ToWide(*opt.logFolder));
 		}
 		std::optional<DWORD> captureTargetPid;
-		std::shared_ptr<util::win::Event> captureStopCommandEvent;
 		std::optional<ScopedCaptureConsoleCtrlHandler> consoleCtrlScope;
 		// do some post validation here
 		if (opt.subcCapture.Active()) {
@@ -489,14 +491,13 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 		if (opt.subcCapture.Active()) {
 			// Start listening before target discovery so an armed --wait-for-target
 			// capture can be cancelled with the same %q command as an active capture.
-			captureStopCommandEvent = std::make_shared<util::win::Event>();
-			consoleCtrlScope.emplace(*captureStopCommandEvent);
-			std::thread{ [captureStopCommandEvent] {
+			consoleCtrlScope.emplace();
+			std::thread{ [] {
 				std::ios::sync_with_stdio(false);
 				for (std::string line; std::getline(std::cin, line);) {
 					const auto trimmed = util::str::TrimWhitespace(line);
 					if (trimmed == "%q") {
-						captureStopCommandEvent->Set();
+						CaptureUserStopEvent_().Set();
 						break;
 					}
 				}
@@ -540,7 +541,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 						? std::optional{ std::chrono::steady_clock::now() + *timeoutSec * 1s }
 						: std::nullopt;
 					for (;;) {
-						if (util::win::WaitAnyEventFor(50ms, *captureStopCommandEvent)) {
+						if (util::win::WaitAnyEventFor(50ms, CaptureUserStopEvent_())) {
 							pmlog_info("Capture wait terminated by %q command");
 							std::cerr << "Capture terminated by %q command." << std::endl;
 							return 0;
@@ -918,32 +919,38 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 			std::cout << "Starting capture..." << std::endl;
 			kernel.PushSpec(std::move(pSpec));
 			kernel.SetCapture(true);
-			// Wait for duration, user stop (Ctrl+C / %q), or kernel stop (target exit / failure).
+			auto& userStopEvent = CaptureUserStopEvent_();
 			const auto ReportCaptureWaitResult_ = [&](std::optional<uint32_t> signaledIndex) {
 				if (!signaledIndex) {
 					std::cout << "Capture complete." << std::endl;
-					return;
+					return true;
 				}
 				if (*signaledIndex == 1) {
 					std::cout << "Capture stopped by user." << std::endl;
-					return;
+					return true;
 				}
 				if (pHeadlessHandler->GetStopReason() == HeadlessKernelHandler::StopReason::TargetExited) {
 					std::cout << "Capture complete." << std::endl;
-					return;
+					return true;
 				}
 				std::cerr << "Capture terminated prematurely." << std::endl;
+				return false;
 			};
+			// Wait for duration, user stop (Ctrl+C / %q), or kernel stop (target exit / failure).
+			bool captureSucceeded;
 			if (opt.capDuration) {
 				const auto dur = *opt.capDuration * 1s + 0.3s;
-				ReportCaptureWaitResult_(util::win::WaitAnyEventFor(dur,
-					pHeadlessHandler->stopEvent_, *captureStopCommandEvent));
+				captureSucceeded = ReportCaptureWaitResult_(util::win::WaitAnyEventFor(dur,
+					pHeadlessHandler->stopEvent_, userStopEvent));
 			}
 			else {
-				ReportCaptureWaitResult_(util::win::WaitAnyEvent(
-					pHeadlessHandler->stopEvent_, *captureStopCommandEvent));
+				captureSucceeded = ReportCaptureWaitResult_(util::win::WaitAnyEvent(
+					pHeadlessHandler->stopEvent_, userStopEvent));
 			}
 			kernel.SetCapture(false);
+			if (!captureSucceeded) {
+				return -1;
+			}
 		}
 
 		pmlog_info("== kernel process exiting ==");
@@ -955,4 +962,5 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 
 	return 0;
 }
+
 

@@ -226,6 +226,22 @@ namespace CaptureCliLifecycleTests
 			fs::remove(outCsv, ec);
 		}
 
+		TEST_METHOD(StaleTargetReturnsFailure)
+		{
+			auto presenter = fixture_.LaunchPresenter();
+			const auto stalePid = presenter.GetId();
+			presenter.Murder();
+
+			auto kernel = fixture_.LaunchKernel(MakeCaptureArgs_({
+				"--target-pid"s, std::to_string(stalePid),
+				"--duration"s, "30"s,
+			}));
+			Assert::IsTrue(kernel.WaitForExit(machine::ScaleWait(15s)),
+				L"stale target should terminate capture promptly");
+			Assert::IsTrue(kernel.GetExitCode() != 0,
+				L"stale target should return a failure exit code");
+		}
+
 	private:
 		TestFixture fixture_;
 	};
