@@ -67,6 +67,7 @@ After uninstall, you can still use a portable copy from an extracted tarball.
 - Default: record until the child exits.
 - **`--duration N`**: stop after N seconds of recording (SIGTERM to child).
 - **`--stop N`** / **`--delay N`**: timed window anchored at child start (see **`presentmon --help`**).
+- **`--keep-first-frame`**: retain each swap chain's first frame in the CSV with `NA` for `msBetweenPresents`.
 
 On single-segment runs, **presentmon** may SIGTERM the **presenting process** when capture ends unless you pass **`--no-autokill`**.
 
@@ -118,8 +119,9 @@ Most columns use `/proc` and `/sys`. Extra setup:
   `sudo ./extras/telemetry/install-powercap-rapl-permissions.sh`  
   Re-login or **`newgrp powercap`** if needed; verify readability of `energy_uj` under `/sys/class/powercap/intel-rapl/`.
 - **`gpu_load`**, **`gpu_vram_used`**, **`vram_used_bytes`** — Intel fdinfo via the capture child (allow a few seconds after start).
+- **`gpu_vram_total`** (**GPUMemTotalSize** in frame CSV) — Intel i915/Xe DRM memory-region query, with hwmon `mem_info_vram_total` as fallback.
 - **`gpu_temp`**, **`gpu_power`**, **`gpu_core_clock`** — Intel hwmon POC scope.
-- **`gpu_mem_clock`** (**GPUMemoryFrequency** in frame CSV) — usually empty on Intel Arc.
+- **`gpu_mem_clock`** (**VRAMFrequency** in frame CSV) — usually empty on Intel Arc.
 
 **Work in progress:** GPU telemetry still varies by distro, driver, and GPU. These frame CSV columns are often missing or unhelpful depending on environment:
 

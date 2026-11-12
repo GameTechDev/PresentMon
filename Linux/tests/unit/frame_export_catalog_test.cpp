@@ -88,7 +88,7 @@ TEST_CASE("BuildFrameExportColumns all public includes unavailable streams", "[u
 	catalog.devices.push_back(msr::DeviceStreamCatalog{
 		.device = msr::LogicalDeviceDescriptor{.id = gpu},
 		.streams = {GpuUtilLeaf(msr::StreamId{10}), msr::CatalogStreamEntry{.catalogId = "#gpu_mem_clock_mhz",
-																			.csvColumnName = "GPUMemoryFrequency",
+																			.csvColumnName = "VRAMFrequency",
 																			.exportOrdinal = 1700,
 																			.delivery = msr::StreamDelivery::Event}}});
 	const std::vector<ses::SessionLoadout::Entry> loadout = {

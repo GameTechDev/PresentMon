@@ -10,6 +10,10 @@
 #include <string>
 #include <vector>
 
+namespace pmon::lin::ses {
+class ICaptureController;
+}
+
 namespace pmon::lin::ses::cap {
 inline constexpr int kPollSliceMs = 50;
 
@@ -22,6 +26,10 @@ inline constexpr int kPollSliceMs = 50;
 
 [[nodiscard]] SessionResult ValidateSessionTimingOptions(const SessionRunOptions& options);
 void LogCaptureControlInfo(const SessionRunOptions& options, bool supervisorMultiWorkload);
+
+/// Marks an episode active before notifying controllers, preserving immediate startup boundaries.
+void ArmCaptureEpisode(bool& workloadCaptureActive, std::span<ICaptureController* const> controllers,
+					   int64_t lockOnMonotonicNs);
 
 /// True when \p workloadPid was reported and that process is no longer running (ESRCH from kill probe).
 [[nodiscard]] bool KnownPresenterProcessExited(const std::optional<int>& workloadPid);

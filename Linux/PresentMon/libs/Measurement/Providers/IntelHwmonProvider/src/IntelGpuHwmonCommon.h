@@ -45,6 +45,10 @@ struct IntelGpuHwmonBindingPaths
 	std::string vramTotalPath;
 };
 
+/// Selects the preferred Intel GPU power limit and converts micro-watts to watts.
+[[nodiscard]] std::optional<double> SelectIntelGpuPowerLimitWatts(std::optional<uint64_t> capMicroWatts,
+																  std::optional<uint64_t> maxMicroWatts);
+
 /// Discovers hwmon sysfs bindings for render nodes using \p driverName (i915 or xe).
 [[nodiscard]] std::map<std::string, IntelGpuHwmonBindingPaths> DiscoverIntelGpuHwmonBindingsForDriver(
 	const std::string& driverName);

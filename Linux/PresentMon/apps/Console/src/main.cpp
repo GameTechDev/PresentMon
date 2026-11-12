@@ -72,7 +72,8 @@ void RunCapture_(const cli::Options& opt)
 	ses::CaptureSessionConfig config{};
 	config.runOptions = BuildSessionRunOptions_(opt);
 	config.outputOptions = ses::SessionCaptureOutputOptions{.writeSummary = static_cast<bool>(opt.summary),
-															.allFrameCsvColumns = static_cast<bool>(opt.allColumns)};
+															.allFrameCsvColumns = static_cast<bool>(opt.allColumns),
+															.keepFirstFrame = static_cast<bool>(opt.keepFirstFrame)};
 
 	if (!opt.steam) {
 		if (opt.pid || opt.targetName) {

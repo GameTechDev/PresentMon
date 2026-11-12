@@ -217,6 +217,11 @@ TEST_CASE("StreamCoordinator catalog leaves carry export metadata from providers
 	REQUIRE(cpuUtil->entry.csvColumnName == "CPUUtilization");
 	REQUIRE(cpuUtil->entry.exportOrdinal == 1800);
 	REQUIRE(cpuUtil->entry.visibility == msr::StreamVisibility::Public);
+	const auto cpuFrequency = pmon::lin::test::FindCatalogLeaf(*coordinator, "#cpu_frequency_ghz");
+	REQUIRE(cpuFrequency.has_value());
+	REQUIRE(cpuFrequency->entry.csvColumnName == "CPUFrequency");
+	REQUIRE(cpuFrequency->entry.valueFormat.exportScale.prefix == msr::ScalePrefix::Giga);
+	REQUIRE_FALSE(pmon::lin::test::FindCatalogLeaf(*coordinator, "#cpu_mhz").has_value());
 	const auto clockMax = pmon::lin::test::FindCatalogLeaf(*coordinator, "#gpu_core_clock_max_mhz");
 	if (clockMax.has_value()) {
 		REQUIRE(clockMax->entry.visibility == msr::StreamVisibility::Private);

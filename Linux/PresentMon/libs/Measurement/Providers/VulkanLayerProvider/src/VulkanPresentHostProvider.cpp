@@ -75,7 +75,7 @@ std::vector<ProviderDeviceCatalog> VulkanPresentHostProvider::DiscoverStreamsByD
 		 .pollSchedule = ::pmon::lin::pcom::poll::kEventDriven,
 		 .aggregationBinding = aggb::kFrameEssential},
 		{.catalogId = "#workload_pid",
-		 .csvColumnName = "ProcessId",
+		 .csvColumnName = "ProcessID",
 		 .exportOrdinal = 200,
 		 .priority = 100,
 		 .streamBinding = StreamBindingRequirement::WorkloadPid,
@@ -122,15 +122,16 @@ void VulkanPresentHostProvider::IngestPresent_(const vkp::VulkanCaptureIpcMessag
 													 : static_cast<uint64_t>(presentStartMs * 1e6)};
 	const GroupId frameGroup = AllocateGroupId();
 	const ActivityId presentActivity = AllocateActivityId();
+	// Emit swapchain before present_start so derived interval metrics can key by chain in the same group.
+	if (swapchainBinding != nullptr) {
+		EmitMeasurement(swapchainBinding->streamId, timestampNs, std::uint64_t{message.swapchainHandle}, frameGroup);
+	}
 	if (startBinding != nullptr) {
 		EmitMeasurement(startBinding->streamId, timestampNs, presentStartMs, frameGroup, presentActivity);
 	}
 	if (timeInPresentBinding != nullptr && presentEndMs > presentStartMs) {
 		const double timeInPresentMs = presentEndMs - presentStartMs;
 		EmitMeasurement(timeInPresentBinding->streamId, timestampNs, timeInPresentMs, frameGroup, presentActivity);
-	}
-	if (swapchainBinding != nullptr) {
-		EmitMeasurement(swapchainBinding->streamId, timestampNs, std::uint64_t{message.swapchainHandle}, frameGroup);
 	}
 }
 

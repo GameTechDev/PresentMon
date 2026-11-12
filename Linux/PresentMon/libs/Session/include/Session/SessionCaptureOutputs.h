@@ -25,6 +25,8 @@ struct SessionCaptureOutputOptions
 	bool writeSummary = false;
 	/// Frame CSV includes every public catalog column (including rows with no resolved stream).
 	bool allFrameCsvColumns = false;
+	/// Frame CSV retains the first present on each swap chain with an NA between-presents interval.
+	bool keepFirstFrame = false;
 };
 
 [[nodiscard]] std::optional<std::string> SupervisorLayoutArgvError(SessionSupervisorLayout supervisorLayout,

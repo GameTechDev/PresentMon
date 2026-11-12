@@ -300,7 +300,7 @@ DerivedCore examples: `#present_instant_fps` from `#present_end_ms`; GPU clock l
 
 ### Provider discovery and availability
 
-Discovery and probing run **once** when the measurement coordinator is created (**`CreateWithCoreProviders()`** / test constructor). Primaries probe with a **discovery `WorkloadPid`** equal to PresentMon’s process id (path availability under **`/proc`**, sysfs, fdinfo directory readability). **Activation** and workload-scoped static queries use the **presenter `WorkloadPid`** from Vulkan IPC when known.
+Registry resolution runs once per coordinator, but provider discovery/probing may run again while materializing workload-scoped static streams and refreshing the catalog after presenter lock. Primaries initially probe with a **discovery `WorkloadPid`** equal to PresentMon’s process id (path availability under **`/proc`**, sysfs, fdinfo directory readability). **Activation** and workload-scoped static queries use the **presenter `WorkloadPid`** from Vulkan IPC when known.
 
 **Primary providers**
 
@@ -308,7 +308,7 @@ Discovery and probing run **once** when the measurement coordinator is created (
 - At coordinator **resolve**, each primary performs **best-effort endpoint probing** (sysfs, `/proc`, fdinfo, layer IPC, etc.) with discovery context using PresentMon’s **`WorkloadPid`** (self pid).
 - Each supported entry is marked **available** or not for that provider device. Probing is provider-local; primaries do not consult **`LogicalDeviceId`** or other providers’ device lists.
 
-**Independence rule:** Intel GPU metrics use **driver-scoped primaries** (`intel_fdinfo_i915`, `intel_fdinfo_xe`, `intel_hwmon_i915`, `intel_hwmon_xe`, `intel_xe_gt_clock`). Each primary discovers render nodes or hwmon instances for one DRM driver (`i915` or `xe`) and contributes catalog rows keyed by PCI BDF. The coordinator merges rows with the same **`DeviceFingerprint`** and picks one winner per **`catalogId`** by priority (fdinfo 20, xe GT core clock 16, hwmon 15). Fdinfo util/VRAM rows are **available** when a matching render node exists. Hwmon xe uses **`temp2_input`** and omits core clock (xe core clock comes from **`intel_xe_gt_clock`** / `tile0/gt*/freq0/act_freq`). No primary blends counters from the other driver family.
+**Independence rule:** Intel GPU metrics use **driver-scoped primaries** (`intel_fdinfo_i915`, `intel_fdinfo_xe`, `intel_hwmon_i915`, `intel_hwmon_xe`, `intel_xe_gt_clock`) plus the static **`intel_drm_memory`** provider. Each primary discovers render nodes or hwmon instances for one DRM driver (`i915` or `xe`) and contributes catalog rows keyed by PCI BDF. The coordinator merges rows with the same **`DeviceFingerprint`** and picks one winner per **`catalogId`** by priority (fdinfo and DRM memory 20, xe GT core clock 16, hwmon 15). DRM memory queries i915/Xe memory regions for total local memory and falls back to hwmon `mem_info_vram_total` when unavailable. Fdinfo util/VRAM-used rows are **available** when a matching render node exists. Hwmon xe uses **`temp2_input`** and omits core clock (xe core clock comes from **`intel_xe_gt_clock`** / `tile0/gt*/freq0/act_freq`). No primary blends counters from the other driver family.
 
 **Probe examples (non-exhaustive)**
 
@@ -316,6 +316,7 @@ Discovery and probing run **once** when the measurement coordinator is created (
 | --- | --- |
 | RAPL, coretemp, CPU hwmon | Sysfs nodes exist and are readable (e.g. `energy_uj`, `temp1_input`) |
 | Intel GPU hwmon (i915 / xe) | hwmon `name` matches driver; i915 `power1`/`temp1`/GT freq paths; xe `power2`/`temp2`, mem clocks |
+| Intel DRM memory (i915 / xe) | Render node accepts the driver memory-region query and reports at least one device-local/VRAM region |
 | Intel fdinfo (i915 / xe) | Render nodes for driver; fdinfo util/VRAM keys per BDF under discovery pid |
 | Intel xe GT clock | xe render node; readable `device/tile0/gt*/engines/rcs` and `freq0/act_freq` |
 | proc | `/proc/stat`, `meminfo`; workload-scoped path probes via discovery **`WorkloadPid`** |
@@ -362,7 +363,7 @@ sequenceDiagram
   Note over SES,W: Steam: ResetForNextGame destroys Coord between games
 ```
 
-Reporting uses **`FormatSwapChainAddress`**, byte→GiB formatting, and catalog-driven frame columns (including DerivedCore **`#present_frame_index`**, **`#present_session_time_ms`** / `TimeInMs`, **`#presented_frame_time`** / `PresentedFrameTimeMs`, start-to-start; Windows classic CSV **`MsBetweenPresents`**, Intel API **`PM_METRIC_BETWEEN_PRESENTS`** / **`PM_METRIC_PRESENTED_FRAME_TIME`**) as presentation helpers; segment FPS in the text report uses **`PresentFrameCount`** / segment wall seconds from **`SegmentSummary`**.
+Reporting uses **`FormatSwapChainAddress`**, catalog-driven frame columns (including DerivedCore **`#present_frame_index`**, **`#present_session_time_ms`** / `TimeInSeconds`, **`#presented_frame_time`** / `msBetweenPresents`, start-to-start per swap chain; Windows classic CSV / Intel API **`PM_METRIC_BETWEEN_PRESENTS`** / **`PM_METRIC_PRESENTED_FRAME_TIME`**), and Windows-compatible units where a 2.3.1 column exists (`GPUMemUsed` / `GPUMemTotalSize` bytes, `CPUFrequency` GHz, `VRAMFrequency` MHz). The first present on each swap chain omits a between-presents interval and is excluded by default; **`--keep-first-frame`** retains it with `NA` in that cell. Missing telemetry cells write `NA`, and never-sampled columns are omitted unless **`--all-columns`**. Segment FPS in the text report uses **`PresentFrameCount`** / segment wall seconds from **`SegmentSummary`**.
 
 ### Polling
 
@@ -379,6 +380,8 @@ Primary providers that read sysfs, `/proc`, or fdinfo follow a fixed lifecycle o
 | **DeactivateAllBindings** | Close fds and clear poll baselines ( jiffies, energy deltas, etc.). Discover-time path maps may remain for the same session when **`WorkloadPid`** is unchanged. |
 | **Poll** | Read only through cached handles—**no** per-tick `open`, `ifstream`, or **`ReadFileToString`** on hot paths. Re-open only after I/O failure recovery or **`WorkloadPid`** change (fdinfo path lists refresh on PID change only, not on a periodic timer). |
 | **Coalescing** | When multiple streams share one source file (e.g. `/proc/meminfo`, one fdinfo gather per PCI BDF), perform **one read per scheduler wake** per provider and share the snapshot across stream callbacks for that wake. |
+
+**Provider I/O reporting:** Every filesystem, syscall, ioctl, IPC, or external API status is checked and has an explicit reporting policy. Expected source absence before any successful observation logs once at debug; surprising initial absence logs once at warn; failure after a source has succeeded logs at error. Repeated failures are suppressed or rate-limited, and recovery clears the broken-state suppression. Providers decide locally whether to continue, retry, disable the source, or use a fallback. Silent failure requires an explicit justification.
 
 **CommonUtilities vs Providers/Common:** generic helpers stay in CommonUtilities; vendor-neutral parse, reusable readers, and **`ProviderPollDefaults.h`** (fast bootstrap poll interval) stay in **Providers/Common**. Vendor-specific gather (Intel RAPL, Intel DRM fdinfo, Intel hwmon sysfs) lives in the corresponding **`pmon_provider_*`** static lib under `Providers/<Name>Provider/`.
 

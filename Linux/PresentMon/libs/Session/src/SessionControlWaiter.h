@@ -33,6 +33,8 @@ public:
 
 	[[nodiscard]] bool IsShutdownPending() const;
 
+	/// Polls only child exit state without consuming queued capture-control events.
+	[[nodiscard]] CaptureControlEvent PollSupervisorExit();
 	[[nodiscard]] CaptureControlEvent WaitForEvent(std::chrono::milliseconds maxWait);
 private:
 	void NotifyAll() const;

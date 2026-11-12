@@ -37,6 +37,15 @@ TEST_CASE("SessionControlWaiter prioritizes terminate over segment boundary", "[
 	REQUIRE(second == cap::CaptureControlEvent::SegmentBoundary);
 }
 
+TEST_CASE("SessionControlWaiter supervisor poll preserves immediate segment boundary", "[unit][ci][session]")
+{
+	cap::SessionControlWaiter wait;
+	wait.RequestSegmentBoundary();
+
+	REQUIRE(wait.PollSupervisorExit() == cap::CaptureControlEvent::None);
+	REQUIRE(wait.WaitForEvent(chro::milliseconds(0)) == cap::CaptureControlEvent::SegmentBoundary);
+}
+
 TEST_CASE("SessionControlWaiter ResetEpisodeFlags clears episode bits not shutdown", "[unit][ci][session]")
 {
 	cap::SessionControlWaiter wait;

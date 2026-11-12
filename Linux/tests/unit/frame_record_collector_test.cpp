@@ -194,6 +194,34 @@ TEST_CASE("FrameRecordCollector pairs interleaved frames by group id", "[unit][c
 			Catch::Approx(2.5));
 }
 
+TEST_CASE("FrameRecordCollector does not hold optional frame intervals across groups", "[unit][ci][frame_record]")
+{
+	agg::FrameRecordCollector collector;
+	collector.SetStreamIdToCatalogId({
+		{1, "#present_start_ms"},
+		{3, "#time_in_present_ms"},
+		{4, "#swapchain_handle"},
+		{5, "#presented_frame_time"},
+	});
+	collector.SetStreamAggregationBindings({
+		{1, msr::aggb::kFrameEssentialAnchor},
+		{3, msr::aggb::kFrameEssentialSegmentSample},
+		{4, msr::aggb::kFrameEssential},
+		{5, msr::aggb::kFrameOptionalSegmentSample},
+	});
+	collector.SetFrameRecordingEnabled(true);
+
+	collector.OnEvent(MakePresentMeasurement(msr::StreamId{5}, msr::GroupId{1}, 16.0));
+	EmitPresentWithoutEndTriplet_(collector, msr::GroupId{1}, msr::TimestampNs{}, 16.0, 1.0, 0x1000);
+	EmitPresentWithoutEndTriplet_(collector, msr::GroupId{2}, msr::TimestampNs{}, 20.0, 1.0, 0x2000);
+
+	const std::vector<agg::FrameRecord> records = collector.Records();
+	REQUIRE(records.size() == 2);
+	REQUIRE(agg::FrameFieldScalar(records[0], msr::StreamId{5}) == Catch::Approx(16.0));
+	REQUIRE_FALSE(agg::FrameFieldScalar(records[1], msr::StreamId{5}).has_value());
+	REQUIRE_FALSE(records[1].associatedMetrics.contains(msr::StreamId{5}));
+}
+
 TEST_CASE("FrameRecordCollector merges frame fields within one group", "[unit][ci][frame_record]")
 {
 	std::unordered_map<std::uint32_t, std::string> idMap{

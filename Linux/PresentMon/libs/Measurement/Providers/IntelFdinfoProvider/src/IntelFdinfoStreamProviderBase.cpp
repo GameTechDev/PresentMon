@@ -65,14 +65,14 @@ std::vector<ProviderDeviceCatalog> IntelFdinfoStreamProviderBase::DiscoverStream
 			 .valueFormat = ::pmon::lin::pcom::fmt::kPercentFloat,
 			 .pollSchedule = ::pmon::lin::pcom::poll::kPolledTelemetry},
 			{.catalogId = "#vram_used_bytes",
-			 .csvColumnName = "GPUMemorySizeUsed",
+			 .csvColumnName = "GPUMemUsed",
 			 .exportOrdinal = 1400,
 			 .priority = 20,
 			 .streamBinding = StreamBindingRequirement::Both,
 			 .delivery = StreamDelivery::Event,
 			 .inputCatalogIds = {},
 			 .available = vramAvailable,
-			 .valueFormat = ::pmon::lin::pcom::fmt::kBytesExportGibi,
+			 .valueFormat = ::pmon::lin::pcom::fmt::kBytesExportInteger,
 			 .pollSchedule = ::pmon::lin::pcom::poll::kPolledTelemetry},
 		};
 		devices.push_back(std::move(device));
@@ -196,7 +196,7 @@ void IntelFdinfoStreamProviderBase::OnPollStream_(StreamId streamId, uint64_t no
 	} else if (binding->catalogId == "#vram_used_bytes" && gpu.vramBytes > 0) {
 		EmitMeasurement(binding->streamId, TimestampNs{nowNs},
 						msr::EncodeByteCountForFormat(static_cast<double>(gpu.vramBytes),
-													  ::pmon::lin::pcom::fmt::kBytesExportGibi));
+													  ::pmon::lin::pcom::fmt::kBytesExportInteger));
 	}
 }
 } // namespace pmon::lin::msr::intel_fdinfo

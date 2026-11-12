@@ -5,11 +5,11 @@
 #include <Reporting/CaptureSegmentPackages.h>
 #include <Reporting/FrameCsvWriter.h>
 
-#include <Measurement/StreamValueFormat.h>
 #include <StreamFormatPresets.h>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <string>
 
 namespace agg = pmon::lin::agg;
@@ -18,14 +18,6 @@ namespace msr = pmon::lin::msr;
 namespace pcom = pmon::lin::pcom;
 
 namespace {
-inline constexpr msr::StreamValueFormat kSessionRelativeMillisecondsFloat_{
-	.kind = msr::ValueKind::Float,
-	.places = 3,
-	.unit = msr::PhysicalUnit::Second,
-	.exportScale = {.prefix = msr::ScalePrefix::Milli},
-	.displayScale = {.prefix = msr::ScalePrefix::Milli},
-	.sessionRelativeTime = true};
-
 void AddPresentDerivedExportColumns_(rpt::CaptureSegmentFramePackage& framePackage)
 {
 	framePackage.frameExportCatalog.push_back({.catalogId = "#present_frame_index",
@@ -35,13 +27,13 @@ void AddPresentDerivedExportColumns_(rpt::CaptureSegmentFramePackage& framePacka
 											   .streamId = msr::StreamId{10},
 											   .valueFormat = pcom::fmt::kCountInteger});
 	framePackage.frameExportCatalog.push_back({.catalogId = "#present_session_time_ms",
-											   .csvColumnName = "TimeInMs",
+											   .csvColumnName = "TimeInSeconds",
 											   .exportOrdinal = 800,
 											   .delivery = msr::StreamDelivery::Event,
 											   .streamId = msr::StreamId{11},
-											   .valueFormat = kSessionRelativeMillisecondsFloat_});
+											   .valueFormat = pcom::fmt::kSessionRelativeSecondsFloat});
 	framePackage.frameExportCatalog.push_back({.catalogId = "#presented_frame_time",
-											   .csvColumnName = "PresentedFrameTimeMs",
+											   .csvColumnName = "msBetweenPresents",
 											   .exportOrdinal = 900,
 											   .delivery = msr::StreamDelivery::Event,
 											   .streamId = msr::StreamId{12},
@@ -58,7 +50,7 @@ void AddMinimalFrameExportCatalog_(rpt::CaptureSegmentFramePackage& framePackage
 		 .streamId = msr::StreamId{1},
 		 .valueFormat = pcom::fmt::kHexHandle},
 		{.catalogId = "#workload_pid",
-		 .csvColumnName = "ProcessId",
+		 .csvColumnName = "ProcessID",
 		 .exportOrdinal = 200,
 		 .delivery = msr::StreamDelivery::Static,
 		 .streamId = msr::StreamId{99},
@@ -74,6 +66,28 @@ void AddMinimalFrameExportCatalog_(rpt::CaptureSegmentFramePackage& framePackage
 }
 } // namespace
 
+TEST_CASE("frame csv uses Windows-compatible present headers", "[unit][ci]")
+{
+	rpt::CaptureSegmentFramePackage framePackage{};
+	framePackage.sessionStartNs = 0;
+	AddMinimalFrameExportCatalog_(framePackage);
+	agg::FrameRecord frame{};
+	frame.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
+	frame.associatedMetrics.emplace(msr::StreamId{99}, static_cast<std::int32_t>(60586));
+	frame.associatedMetrics.emplace(msr::StreamId{10}, 1.0);
+	frame.associatedMetrics.emplace(msr::StreamId{11}, 16.667);
+	frame.associatedMetrics.emplace(msr::StreamId{12}, 16.667);
+	framePackage.frameRecords = {frame};
+
+	const std::string csv = rpt::FormatFrameCsv(framePackage);
+	REQUIRE(csv.contains("ProcessID"));
+	REQUIRE(csv.contains("TimeInSeconds"));
+	REQUIRE(csv.contains("msBetweenPresents"));
+	REQUIRE_FALSE(csv.contains("ProcessId"));
+	REQUIRE_FALSE(csv.contains("TimeInMs"));
+	REQUIRE_FALSE(csv.contains("PresentedFrameTimeMs"));
+}
+
 TEST_CASE("frame csv lists monotonic presentation timestamps in order", "[unit][ci]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
@@ -82,13 +96,14 @@ TEST_CASE("frame csv lists monotonic presentation timestamps in order", "[unit][
 	agg::FrameRecord first{};
 	first.frameAnchorTimeMs = 0.5;
 	first.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
-	first.frameFields.emplace(msr::StreamId{99}, static_cast<std::int32_t>(60586));
+	first.associatedMetrics.emplace(msr::StreamId{99}, static_cast<std::int32_t>(60586));
 	first.associatedMetrics.emplace(msr::StreamId{10}, 0.0);
 	first.associatedMetrics.emplace(msr::StreamId{11}, 0.5);
-	first.associatedMetrics.emplace(msr::StreamId{12}, 0.0);
+	// No msBetweenPresents: first present on a swap chain is omitted from CSV.
 	agg::FrameRecord second{};
 	second.frameAnchorTimeMs = 2.0;
 	second.frameFields.emplace(msr::StreamId{1}, 0x2000ULL);
+	second.associatedMetrics.emplace(msr::StreamId{99}, static_cast<std::int32_t>(60586));
 	second.associatedMetrics.emplace(msr::StreamId{10}, 1.0);
 	second.associatedMetrics.emplace(msr::StreamId{11}, 2.0);
 	second.associatedMetrics.emplace(msr::StreamId{12}, 1.5);
@@ -97,14 +112,12 @@ TEST_CASE("frame csv lists monotonic presentation timestamps in order", "[unit][
 	const std::string csv = rpt::FormatFrameCsv(framePackage);
 	REQUIRE(csv.contains("SwapChainAddress"));
 	REQUIRE(csv.contains("FrameIndex"));
-	REQUIRE(csv.contains("0x1000"));
-	REQUIRE(csv.contains("0x1000,60586,"));
-	REQUIRE_FALSE(csv.contains("0x1000,ECAA"));
+	REQUIRE_FALSE(csv.contains("0x1000"));
 	REQUIRE(csv.contains("0x2000"));
 	REQUIRE(csv.contains("1.500"));
 }
 
-TEST_CASE("frame csv normalizes timestamps to capture session start", "[unit][ci]")
+TEST_CASE("frame csv exports session-relative time in seconds", "[unit][ci]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.sessionStartNs = 5'000'000'000ULL;
@@ -113,7 +126,6 @@ TEST_CASE("frame csv normalizes timestamps to capture session start", "[unit][ci
 	first.frameAnchorTimeMs = 6000.0;
 	first.associatedMetrics.emplace(msr::StreamId{10}, 0.0);
 	first.associatedMetrics.emplace(msr::StreamId{11}, 6000.0);
-	first.associatedMetrics.emplace(msr::StreamId{12}, 0.0);
 	agg::FrameRecord second{};
 	second.frameAnchorTimeMs = 7500.0;
 	second.associatedMetrics.emplace(msr::StreamId{10}, 1.0);
@@ -122,9 +134,62 @@ TEST_CASE("frame csv normalizes timestamps to capture session start", "[unit][ci
 	framePackage.frameRecords = {first, second};
 
 	const std::string csv = rpt::FormatFrameCsv(framePackage);
-	REQUIRE(csv.contains("1000.000"));
-	REQUIRE(csv.contains("2500.000"));
+	REQUIRE(csv.contains("2.500000"));
 	REQUIRE(csv.contains("1500.000"));
+	REQUIRE_FALSE(csv.contains("2500.000"));
+	REQUIRE_FALSE(csv.contains("1000.000"));
+}
+
+TEST_CASE("frame csv omits first present row without inventing an interval", "[unit][ci]")
+{
+	rpt::CaptureSegmentFramePackage framePackage{};
+	framePackage.sessionStartNs = 0;
+	AddMinimalFrameExportCatalog_(framePackage);
+	agg::FrameRecord first{};
+	first.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
+	first.associatedMetrics.emplace(msr::StreamId{10}, 0.0);
+	first.associatedMetrics.emplace(msr::StreamId{11}, 1.0);
+	agg::FrameRecord second{};
+	second.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
+	second.associatedMetrics.emplace(msr::StreamId{10}, 1.0);
+	second.associatedMetrics.emplace(msr::StreamId{11}, 17.0);
+	second.associatedMetrics.emplace(msr::StreamId{12}, 16.0);
+	framePackage.frameRecords = {first, second};
+
+	const std::string csv = rpt::FormatFrameCsv(framePackage);
+	const auto headerEnd = csv.find('\n');
+	REQUIRE(headerEnd != std::string::npos);
+	const std::string body = csv.substr(headerEnd + 1);
+	REQUIRE(body.find('\n') != std::string::npos);
+	REQUIRE(std::count(body.begin(), body.end(), '\n') == 1);
+	REQUIRE(csv.contains("16.000"));
+}
+
+TEST_CASE("frame csv keeps first present row when requested", "[unit][ci]")
+{
+	rpt::CaptureSegmentFramePackage framePackage{};
+	framePackage.sessionStartNs = 0;
+	framePackage.keepFirstFrame = true;
+	AddMinimalFrameExportCatalog_(framePackage);
+	agg::FrameRecord first{};
+	first.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
+	first.associatedMetrics.emplace(msr::StreamId{10}, 0.0);
+	first.associatedMetrics.emplace(msr::StreamId{11}, 1.0);
+	agg::FrameRecord second{};
+	second.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
+	second.associatedMetrics.emplace(msr::StreamId{10}, 1.0);
+	second.associatedMetrics.emplace(msr::StreamId{11}, 17.0);
+	second.associatedMetrics.emplace(msr::StreamId{12}, 16.0);
+	framePackage.frameRecords = {first, second};
+
+	const std::string csv = rpt::FormatFrameCsv(framePackage);
+	const auto headerEnd = csv.find('\n');
+	REQUIRE(headerEnd != std::string::npos);
+	const std::string body = csv.substr(headerEnd + 1);
+	REQUIRE(std::count(body.begin(), body.end(), '\n') == 2);
+	REQUIRE(csv.contains("0x1000"));
+	REQUIRE(csv.contains(",NA\n"));
+	REQUIRE(csv.contains("16.000"));
 }
 
 TEST_CASE("frame csv includes session GPU device name column", "[unit][ci]")
@@ -135,9 +200,9 @@ TEST_CASE("frame csv includes session GPU device name column", "[unit][ci]")
 	agg::FrameRecord frame{};
 	frame.frameAnchorTimeMs = 1.0;
 	frame.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
-	frame.associatedMetrics.emplace(msr::StreamId{10}, 0.0);
+	frame.associatedMetrics.emplace(msr::StreamId{10}, 1.0);
 	frame.associatedMetrics.emplace(msr::StreamId{11}, 1.0);
-	frame.associatedMetrics.emplace(msr::StreamId{12}, 0.0);
+	frame.associatedMetrics.emplace(msr::StreamId{12}, 16.0);
 	frame.associatedMetrics.emplace(msr::StreamId{2}, std::string{"Intel Arc Graphics"});
 	framePackage.frameRecords = {frame};
 

@@ -61,6 +61,9 @@ public:
 	Flag summary{this, "--summary", "Write capture summary to <outname>_summary.txt"};
 	Flag allColumns{this, "--all-columns",
 					"Frame CSV includes every public catalog column (including unavailable streams)"};
+	Flag keepFirstFrame{
+		this, "--keep-first-frame",
+		"Keep the first frame on each swap chain in frame CSV with NA for its between-presents interval"};
 	Option<std::string> childCwd{this, "--child-cwd", {}, "Working directory for the spawned child process"};
 	Flag noAutokill{this, "--no-autokill",
 					"Do not SIGTERM the presenting process (workload pid from layer events) when capture ends"};

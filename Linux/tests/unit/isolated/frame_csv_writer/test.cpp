@@ -61,10 +61,11 @@ TEST_CASE("FormatFrameCsv fills telemetry columns from frame associated metrics"
 	REQUIRE(csv.contains("12.50"));
 }
 
-TEST_CASE("FormatFrameCsv leaves telemetry placeholders when frame metrics missing", "[unit][ci][isolated][reporting]")
+TEST_CASE("FormatFrameCsv omits never-sampled telemetry columns by default", "[unit][ci][isolated][reporting]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.sessionStartNs = 0;
+	framePackage.allFrameCsvColumns = false;
 	AddMinimalExportCatalog_(framePackage);
 	agg::FrameRecord frame{};
 	frame.frameIndex = 0;
@@ -73,5 +74,24 @@ TEST_CASE("FormatFrameCsv leaves telemetry placeholders when frame metrics missi
 
 	const std::string csv = rpt::FormatFrameCsv(framePackage);
 	REQUIRE(csv.contains("0x1000"));
-	REQUIRE(!csv.contains("42.00"));
+	REQUIRE_FALSE(csv.contains("GPUUtilization"));
+	REQUIRE_FALSE(csv.contains("GPUPower"));
+	REQUIRE_FALSE(csv.contains("42.00"));
+}
+
+TEST_CASE("FormatFrameCsv writes NA for missing telemetry under all-columns", "[unit][ci][isolated][reporting]")
+{
+	rpt::CaptureSegmentFramePackage framePackage{};
+	framePackage.sessionStartNs = 0;
+	framePackage.allFrameCsvColumns = true;
+	AddMinimalExportCatalog_(framePackage);
+	agg::FrameRecord frame{};
+	frame.frameIndex = 0;
+	frame.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
+	framePackage.frameRecords = {frame};
+
+	const std::string csv = rpt::FormatFrameCsv(framePackage);
+	REQUIRE(csv.contains("GPUUtilization"));
+	REQUIRE(csv.contains("GPUPower"));
+	REQUIRE(csv.contains("0x1000,NA,NA"));
 }

@@ -18,15 +18,20 @@
 #include <spdlog/spdlog.h>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace pmon::lin::rpt {
 namespace msr = pmon::lin::msr;
 
 namespace {
+constexpr std::string_view kMissingSampleCell_ = "NA";
+constexpr std::string_view kPresentedFrameTimeCatalogId_ = "#presented_frame_time";
+
 struct PlannedColumn_
 {
 	int exportOrdinal = 0;
+	std::string catalogId;
 	std::string header;
 	std::optional<msr::StreamId> streamId;
 	msr::StreamValueFormat valueFormat{};
@@ -36,7 +41,7 @@ void BuildPlannedColumns_(const CaptureSegmentFramePackage& framePackage, std::v
 {
 	out.clear();
 	for (const msr::CatalogStreamEntry& leaf : framePackage.frameExportCatalog) {
-		PlannedColumn_ column{leaf.exportOrdinal, leaf.csvColumnName, std::nullopt, leaf.valueFormat};
+		PlannedColumn_ column{leaf.exportOrdinal, leaf.catalogId, leaf.csvColumnName, std::nullopt, leaf.valueFormat};
 		if (leaf.streamId) {
 			column.streamId = *leaf.streamId;
 		}
@@ -46,22 +51,68 @@ void BuildPlannedColumns_(const CaptureSegmentFramePackage& framePackage, std::v
 		out, [](const PlannedColumn_& a, const PlannedColumn_& b) { return a.exportOrdinal < b.exportOrdinal; });
 }
 
+[[nodiscard]] bool FrameHasStreamSample_(const agg::FrameRecord& frame, const msr::StreamId streamId)
+{
+	return LookupFrameValue(frame, streamId).has_value();
+}
+
+[[nodiscard]] std::optional<msr::StreamId> PresentedFrameTimeStreamId_(const std::vector<PlannedColumn_>& columns)
+{
+	for (const PlannedColumn_& column : columns) {
+		if (column.catalogId == kPresentedFrameTimeCatalogId_ && column.streamId) {
+			return column.streamId;
+		}
+	}
+	return std::nullopt;
+}
+
+[[nodiscard]] bool ColumnHasAnySample_(const PlannedColumn_& column, const std::vector<const agg::FrameRecord*>& frames)
+{
+	if (!column.streamId) {
+		return false;
+	}
+	for (const agg::FrameRecord* frame : frames) {
+		if (FrameHasStreamSample_(*frame, *column.streamId)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/// Drops columns that never produced a sample on retained rows unless `--all-columns` is set.
+/// Header-only captures (no retained frames) keep the planned catalog so an empty CSV file is still written.
+void PruneUnsampledColumns_(std::vector<PlannedColumn_>& columns, const std::vector<const agg::FrameRecord*>& frames,
+							const bool keepAllColumns)
+{
+	if (keepAllColumns || frames.empty()) {
+		return;
+	}
+	std::erase_if(columns, [&](const PlannedColumn_& column) { return !ColumnHasAnySample_(column, frames); });
+}
+
 void AppendCatalogCell_(std::ostringstream& oss, const agg::FrameRecord& frame, const PlannedColumn_& column,
 						const double sessionStartMs)
 {
 	if (!column.streamId) {
+		oss << kMissingSampleCell_;
 		return;
 	}
 	const std::optional<msr::StreamPayload> value = LookupFrameValue(frame, *column.streamId);
 	if (!value) {
+		oss << kMissingSampleCell_;
 		return;
 	}
 	if (column.valueFormat.sessionRelativeTime) {
 		if (const std::optional<double> scalar = msr::StreamPayloadAsDouble(*value)) {
 			const double relativeMs = *scalar >= sessionStartMs ? *scalar - sessionStartMs : 0.0;
-			msr::AppendExportMagnitude(oss, relativeMs, column.valueFormat);
+			// Stored present-start is milliseconds; TimeInSeconds exports seconds.
+			const double exportMagnitude =
+				column.valueFormat.exportScale.prefix == msr::ScalePrefix::None ? relativeMs / 1000.0 : relativeMs;
+			msr::AppendExportMagnitude(oss, exportMagnitude, column.valueFormat);
 			return;
 		}
+		oss << kMissingSampleCell_;
+		return;
 	}
 	AppendStreamPayloadCsvCell(oss, *value, column.valueFormat);
 }
@@ -78,6 +129,26 @@ std::string FormatFrameCsv(const CaptureSegmentFramePackage& framePackage)
 
 	std::vector<PlannedColumn_> columns;
 	BuildPlannedColumns_(framePackage, columns);
+	if (columns.empty()) {
+		return {};
+	}
+
+	// Resolve before prune: by default, a first present has no interval and its whole row is dropped.
+	const std::optional<msr::StreamId> betweenPresentsStreamId = PresentedFrameTimeStreamId_(columns);
+	std::vector<const agg::FrameRecord*> retainedFrames;
+	retainedFrames.reserve(framePackage.frameRecords.size());
+	for (const agg::FrameRecord& frame : framePackage.frameRecords) {
+		if (!framePackage.keepFirstFrame && betweenPresentsStreamId &&
+			!FrameHasStreamSample_(frame, *betweenPresentsStreamId)) {
+			continue;
+		}
+		retainedFrames.push_back(&frame);
+	}
+
+	PruneUnsampledColumns_(columns, retainedFrames, framePackage.allFrameCsvColumns);
+	if (columns.empty()) {
+		return {};
+	}
 
 	std::ostringstream oss;
 	for (std::size_t i = 0; i < columns.size(); ++i) {
@@ -90,12 +161,12 @@ std::string FormatFrameCsv(const CaptureSegmentFramePackage& framePackage)
 	oss << std::fixed << std::setprecision(3);
 
 	const double sessionStartMs = static_cast<double>(framePackage.sessionStartNs) / 1e6;
-	for (const agg::FrameRecord& frame : framePackage.frameRecords) {
+	for (const agg::FrameRecord* frame : retainedFrames) {
 		for (std::size_t col = 0; col < columns.size(); ++col) {
 			if (col > 0) {
 				oss << ',';
 			}
-			AppendCatalogCell_(oss, frame, columns[col], sessionStartMs);
+			AppendCatalogCell_(oss, *frame, columns[col], sessionStartMs);
 		}
 		oss << '\n';
 	}

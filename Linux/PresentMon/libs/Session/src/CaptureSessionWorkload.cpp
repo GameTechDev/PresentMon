@@ -346,7 +346,7 @@ CaptureWorkloadEpisodeOutcome CaptureSessionWorkload::RunEpisode(const pid_t sup
 
 	// Wrapper may exit before subscriptions if spawn fails or argv is wrong.
 	if (endEpisodeOnSupervisorExit) {
-		if (control_.WaitForEvent(chro::milliseconds(0)) == cap::CaptureControlEvent::SupervisorExit) {
+		if (control_.PollSupervisorExit() == cap::CaptureControlEvent::SupervisorExit) {
 			outcome.supervisorExitCode = control_.SupervisorExitCode();
 			return outcome;
 		}

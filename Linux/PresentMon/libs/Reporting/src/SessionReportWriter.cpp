@@ -101,7 +101,7 @@ std::string FormatSessionReport(const agg::SegmentSummary& summary)
 	AppendAvgMaxLines(oss, "cpu_power_w", summary, "#cpu_package_power_w");
 	AppendAvgMaxLines(oss, "gpu_util_pct", summary, "#gpu_util_percent");
 	AppendAvgMaxLines(oss, "gpu_power_w", summary, "#gpu_power_w");
-	AppendAvgMaxLines(oss, "vram_gib", summary, "#vram_used_bytes");
+	AppendAvgMaxLines(oss, "vram_bytes", summary, "#vram_used_bytes");
 	AppendAvgMaxLines(oss, "cpu_temp_c", summary, "#cpu_temp_celsius");
 	AppendAvgMaxLines(oss, "gpu_temp_c", summary, "#gpu_temp_celsius");
 	return oss.str();

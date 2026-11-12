@@ -25,6 +25,14 @@ inline constexpr pmon::lin::msr::StreamValueFormat kFrequencyMegaHertz = {
 	.exportScale = {.prefix = pmon::lin::msr::ScalePrefix::Mega},
 	.displayScale = {.prefix = pmon::lin::msr::ScalePrefix::Mega}};
 
+/// CPU frequency exported in GHz for Windows PresentMon 2.3.1 CSV compatibility.
+inline constexpr pmon::lin::msr::StreamValueFormat kFrequencyGigaHertz = {
+	.kind = pmon::lin::msr::ValueKind::Float,
+	.places = 3,
+	.unit = pmon::lin::msr::PhysicalUnit::Hertz,
+	.exportScale = {.prefix = pmon::lin::msr::ScalePrefix::Giga},
+	.displayScale = {.prefix = pmon::lin::msr::ScalePrefix::Giga}};
+
 inline constexpr pmon::lin::msr::StreamValueFormat kBytesExportGibi = {
 	.kind = pmon::lin::msr::ValueKind::Float,
 	.places = 3,
@@ -32,6 +40,22 @@ inline constexpr pmon::lin::msr::StreamValueFormat kBytesExportGibi = {
 	.exportScale = {.prefix = pmon::lin::msr::ScalePrefix::Gibi},
 	.displayScale = {.prefix = pmon::lin::msr::ScalePrefix::Gibi}};
 
+/// Byte counts exported as raw integers (Windows GPUMemUsed / GPUMemTotalSize).
+inline constexpr pmon::lin::msr::StreamValueFormat kBytesExportInteger = {
+	.kind = pmon::lin::msr::ValueKind::Integer,
+	.places = 0,
+	.unit = pmon::lin::msr::PhysicalUnit::Byte,
+	.exportScale = {.prefix = pmon::lin::msr::ScalePrefix::None},
+	.displayScale = {.prefix = pmon::lin::msr::ScalePrefix::None}};
+
+/// Session-relative wall time in seconds with microsecond CSV precision (Windows TimeInSeconds).
+inline constexpr pmon::lin::msr::StreamValueFormat kSessionRelativeSecondsFloat = {
+	.kind = pmon::lin::msr::ValueKind::Float,
+	.places = 6,
+	.unit = pmon::lin::msr::PhysicalUnit::Second,
+	.exportScale = {.prefix = pmon::lin::msr::ScalePrefix::None},
+	.displayScale = {.prefix = pmon::lin::msr::ScalePrefix::None},
+	.sessionRelativeTime = true};
 inline constexpr pmon::lin::msr::StreamValueFormat kEpochSecondInteger = {
 	.kind = pmon::lin::msr::ValueKind::Integer, .places = 0, .unit = pmon::lin::msr::PhysicalUnit::Second};
 

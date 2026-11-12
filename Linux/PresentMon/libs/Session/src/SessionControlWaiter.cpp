@@ -73,6 +73,12 @@ bool SessionControlWaiter::IsShutdownPending() const
 	return shutdownRequested_;
 }
 
+CaptureControlEvent SessionControlWaiter::PollSupervisorExit()
+{
+	const std::lock_guard lock(mutex_);
+	return PollSupervisorExit_();
+}
+
 CaptureControlEvent SessionControlWaiter::WaitForEvent(const chro::milliseconds maxWait)
 {
 	std::unique_lock lock(mutex_);

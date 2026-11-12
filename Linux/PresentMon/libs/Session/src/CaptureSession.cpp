@@ -64,6 +64,15 @@ struct WorkloadAutokillOnExit_
 }
 } // namespace
 
+void cap::ArmCaptureEpisode(bool& workloadCaptureActive, const std::span<ICaptureController* const> controllers,
+							const int64_t lockOnMonotonicNs)
+{
+	workloadCaptureActive = true;
+	for (ICaptureController* controller : controllers) {
+		controller->OnPresenterLocked(lockOnMonotonicNs);
+	}
+}
+
 CaptureSession::CaptureSession(CaptureSessionConfig config, SessionLoadout loadoutPlan,
 							   std::unique_ptr<vkp::VulkanCaptureHost> captureHost)
 	: config_(std::move(config))
@@ -254,15 +263,12 @@ void CaptureSession::RunCaptureLoop_(const pid_t supervisorPid)
 
 			// Drop segment/terminate bits from a prior episode; shutdown stays latched.
 			control_.ResetEpisodeFlags();
-			for (ICaptureController* controller : captureControllerPtrs_) {
-				controller->OnPresenterLocked(lockOnNs);
-			}
+			// Timed controllers may publish the initial segment boundary immediately from OnPresenterLocked.
+			// Mark the episode active first so SegmentBoundary does not discard that recording-start event.
+			cap::ArmCaptureEpisode(workloadCaptureActive_, captureControllerPtrs_, lockOnNs);
 		}
 
 		// --- Phase B: one blocking episode (RunEpisode owns the control wait loop) ---
-		if (!directToggle) {
-			workloadCaptureActive_ = true;
-		}
 		// Toggle modes pass &segmentIndex so each finalized segment gets _NNN in the filename.
 		unsigned* segmentIndexPtr = config_.IsToggleMode() ? &segmentIndex : nullptr;
 		const CaptureWorkloadEpisodeOutcome captureOutcome = workload.RunEpisode(supervisorPid, segmentIndexPtr);

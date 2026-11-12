@@ -7,12 +7,12 @@
 #include <Measurement/StreamCatalog.h>
 #include "StreamFormatPresets.h"
 #include "StreamPollPresets.h"
-#include <Measurement/StreamValueFormat.h>
 #include "StreamResolveKey.h"
 #include "StreamRegistry.h"
 #include "ProviderFactoryRegistry.h"
 #include <Measurement/StreamEvent.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -20,6 +20,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace pmon::lin::msr::derived_core {
@@ -33,6 +34,22 @@ namespace {
 		key.logicalDeviceId = outputBinding.logicalDeviceId;
 	}
 	return registry.FindStreamId(key);
+}
+
+[[nodiscard]] std::optional<std::uint64_t> PayloadAsU64_(const StreamPayload& payload)
+{
+	if (const auto* asU64 = std::get_if<std::uint64_t>(&payload)) {
+		return *asU64;
+	}
+	if (const auto* asU32 = std::get_if<std::uint32_t>(&payload)) {
+		return static_cast<std::uint64_t>(*asU32);
+	}
+	if (const auto scalar = StreamPayloadAsDouble(payload)) {
+		if (*scalar >= 0.0) {
+			return static_cast<std::uint64_t>(*scalar);
+		}
+	}
+	return std::nullopt;
 }
 } // namespace
 
@@ -62,40 +79,37 @@ public:
 			 .valueFormat = ::pmon::lin::pcom::fmt::kCountInteger,
 			 .pollSchedule = ::pmon::lin::pcom::poll::kEventDriven},
 			{.catalogId = "#present_session_time_ms",
-			 .csvColumnName = "TimeInMs",
+			 .csvColumnName = "TimeInSeconds",
 			 .exportOrdinal = 800,
 			 .priority = 50,
 			 .streamBinding = StreamBindingRequirement::None,
 			 .delivery = StreamDelivery::Event,
 			 .inputCatalogIds = {"#present_start_ms"},
 			 .available = false,
-			 .valueFormat = {.kind = ValueKind::Float,
-							 .places = 3,
-							 .unit = PhysicalUnit::Second,
-							 .exportScale = {.prefix = ScalePrefix::Milli},
-							 .displayScale = {.prefix = ScalePrefix::Milli},
-							 .sessionRelativeTime = true},
+			 .valueFormat = ::pmon::lin::pcom::fmt::kSessionRelativeSecondsFloat,
 			 .pollSchedule = ::pmon::lin::pcom::poll::kEventDriven},
 			{.catalogId = "#presented_frame_time",
-			 .csvColumnName = "PresentedFrameTimeMs",
+			 .csvColumnName = "msBetweenPresents",
 			 .exportOrdinal = 900,
 			 .priority = 50,
 			 .streamBinding = StreamBindingRequirement::None,
 			 .delivery = StreamDelivery::Event,
-			 .inputCatalogIds = {"#present_start_ms"},
+			 .inputCatalogIds = {"#present_start_ms", "#swapchain_handle"},
 			 .available = false,
 			 .valueFormat = ::pmon::lin::pcom::fmt::kMillisecondsFloat,
-			 .pollSchedule = ::pmon::lin::pcom::poll::kEventDriven},
+			 .pollSchedule = ::pmon::lin::pcom::poll::kEventDriven,
+			 .aggregationBinding = aggb::kFrameOptionalSegmentSample},
 			{.catalogId = "#present_instant_fps",
 			 .csvColumnName = "PresentInstantFps",
 			 .exportOrdinal = 1000,
 			 .priority = 50,
 			 .streamBinding = StreamBindingRequirement::None,
 			 .delivery = StreamDelivery::Event,
-			 .inputCatalogIds = {"#present_start_ms"},
+			 .inputCatalogIds = {"#present_start_ms", "#swapchain_handle"},
 			 .available = false,
 			 .valueFormat = ::pmon::lin::pcom::fmt::kFramesPerSecondFloat,
-			 .pollSchedule = ::pmon::lin::pcom::poll::kEventDriven},
+			 .pollSchedule = ::pmon::lin::pcom::poll::kEventDriven,
+			 .aggregationBinding = aggb::kFrameOptionalSegmentSample},
 		};
 		catalogs.push_back(std::move(present));
 
@@ -135,16 +149,23 @@ public:
 
 	void OnUpstreamStreamEvent(const StreamEvent& event) override
 	{
+		const auto entry = Registry().FindByStreamId(event.streamId);
+		if (!entry) {
+			return;
+		}
+
+		if (entry->catalogId == "#swapchain_handle") {
+			if (const std::optional<std::uint64_t> handle = PayloadAsU64_(event.value)) {
+				swapchainByGroupId_[event.groupId.value] = *handle;
+			}
+			return;
+		}
+
 		const std::optional<double> scalar = StreamPayloadAsDouble(event.value);
 		if (!scalar) {
 			return;
 		}
 		lastValueByStreamId_[event.streamId] = *scalar;
-
-		const auto entry = Registry().FindByStreamId(event.streamId);
-		if (!entry) {
-			return;
-		}
 
 		if (entry->catalogId == "#present_start_ms") {
 			EmitPresentStartDerived_(event.timestampNs, *scalar, event.groupId);
@@ -161,26 +182,41 @@ public:
 		}
 	}
 private:
+	/// Emits frame-index / session time always; between-presents and instant FPS only when a prior
+	/// present exists on the same swap chain (Windows omits inventing a first-frame interval).
 	void EmitPresentStartDerived_(const TimestampNs timestampNs, const double presentStartMs, const GroupId groupId)
 	{
-		std::optional<double> deltaMs;
-		if (lastPresentStartMs_.has_value() && presentStartMs > *lastPresentStartMs_) {
-			deltaMs = presentStartMs - *lastPresentStartMs_;
+		std::optional<std::uint64_t> swapchainHandle;
+		const auto chainIt = swapchainByGroupId_.find(groupId.value);
+		if (chainIt != swapchainByGroupId_.end()) {
+			swapchainHandle = chainIt->second;
+			swapchainByGroupId_.erase(chainIt);
 		}
+
+		std::optional<double> deltaMs;
+		if (swapchainHandle) {
+			const auto priorIt = lastPresentStartMsBySwapchain_.find(*swapchainHandle);
+			if (priorIt != lastPresentStartMsBySwapchain_.end() && presentStartMs > priorIt->second) {
+				deltaMs = presentStartMs - priorIt->second;
+			}
+		}
+
 		for (const auto& outputBinding : ActiveBindings()) {
 			if (outputBinding.catalogId == "#present_frame_index") {
 				EmitDerivedMeasurement(outputBinding.streamId, timestampNs, static_cast<double>(nextFrameIndex_++),
 									   groupId);
 			} else if (outputBinding.catalogId == "#present_session_time_ms") {
 				EmitDerivedMeasurement(outputBinding.streamId, timestampNs, presentStartMs, groupId);
-			} else if (outputBinding.catalogId == "#presented_frame_time") {
-				const double between = deltaMs.has_value() ? *deltaMs : 0.0;
-				EmitDerivedMeasurement(outputBinding.streamId, timestampNs, between, groupId);
+			} else if (outputBinding.catalogId == "#presented_frame_time" && deltaMs.has_value()) {
+				EmitDerivedMeasurement(outputBinding.streamId, timestampNs, *deltaMs, groupId);
 			} else if (outputBinding.catalogId == "#present_instant_fps" && deltaMs.has_value() && *deltaMs > 0.0) {
 				EmitDerivedMeasurement(outputBinding.streamId, timestampNs, 1000.0 / *deltaMs, groupId);
 			}
 		}
-		lastPresentStartMs_ = presentStartMs;
+
+		if (swapchainHandle) {
+			lastPresentStartMsBySwapchain_[*swapchainHandle] = presentStartMs;
+		}
 	}
 
 	[[nodiscard]] std::optional<double> CachedValue_(const ResolvedStreamBinding& outputBinding,
@@ -230,7 +266,10 @@ private:
 	}
 
 	std::unordered_map<StreamId, double, std::hash<StreamId>> lastValueByStreamId_;
-	std::optional<double> lastPresentStartMs_;
+	/// Swapchain handle for the current present group (filled when `#swapchain_handle` arrives first).
+	std::unordered_map<std::uint32_t, std::uint64_t> swapchainByGroupId_;
+	/// Last present-start time (ms) keyed by swapchain handle for between-presents intervals.
+	std::unordered_map<std::uint64_t, double> lastPresentStartMsBySwapchain_;
 	std::size_t nextFrameIndex_ = 0;
 };
 

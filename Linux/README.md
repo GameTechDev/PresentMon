@@ -131,7 +131,7 @@ Most frame CSV telemetry columns use normal user-readable `/proc` and `/sys`. Th
 - **`cpu_power`** — Intel RAPL (`energy_uj`). Run once: `sudo ./scripts/install-powercap-rapl-permissions.sh` (makes the counter readable; adds you to group `powercap`). If `getent group powercap` lists you but `groups` does not, run `newgrp powercap` or reboot, then verify: `test -r /sys/class/powercap/intel-rapl/intel-rapl:0/energy_uj`.
 - **`gpu_load`, `gpu_vram_used`, `vram_used_bytes`** — Intel `i915`/`xe` POC via the capture child’s `/proc/<pid>/fdinfo` (not AMD/NVIDIA). Allow a few seconds after start for fd discovery and non-zero load.
 - **`gpu_temp`, `gpu_power`, `gpu_core_clock`** — Intel GPU sysfs/hwmon (same POC scope).
-- **`gpu_mem_clock`** (**GPUMemoryFrequency** in frame CSV) — Usually empty on Intel Arc; no separate setup fixes it today.
+- **`gpu_mem_clock`** (**VRAMFrequency** in frame CSV) — Usually empty on Intel Arc; no separate setup fixes it today.
 
 **Work in progress:** GPU telemetry still varies by distro, driver, and GPU. These frame CSV columns are often missing or unhelpful depending on environment: **GPUTemperature**, **GPUFrequency**, and **GPUUtilization** (column present but values often all zero).
 

@@ -102,7 +102,7 @@ public:
 			 .available = swapUsedOk,
 			 .valueFormat = ::pmon::lin::pcom::fmt::kBytesExportGibi,
 			 .pollSchedule = ::pmon::lin::pcom::poll::kPolledTelemetry},
-			{.catalogId = "#cpu_mhz",
+			{.catalogId = "#cpu_frequency_ghz",
 			 .csvColumnName = "CPUFrequency",
 			 .exportOrdinal = 1900,
 			 .priority = 10,
@@ -110,7 +110,7 @@ public:
 			 .delivery = StreamDelivery::Event,
 			 .inputCatalogIds = {},
 			 .available = cpuMhzOk,
-			 .valueFormat = ::pmon::lin::pcom::fmt::kFrequencyMegaHertz,
+			 .valueFormat = ::pmon::lin::pcom::fmt::kFrequencyGigaHertz,
 			 .pollSchedule = ::pmon::lin::pcom::poll::kPolledTelemetry},
 			{.catalogId = "#system_ram_total_bytes",
 			 .csvColumnName = "SystemMemoryTotal",
@@ -153,7 +153,7 @@ public:
 			 .valueFormat = ::pmon::lin::pcom::fmt::kBytesExportGibi,
 			 .pollSchedule = ::pmon::lin::pcom::poll::kPolledTelemetry},
 			{.catalogId = "#workload_name",
-			 .csvColumnName = "ProcessName",
+			 .csvColumnName = "Application",
 			 .exportOrdinal = 300,
 			 .priority = 10,
 			 .streamBinding = StreamBindingRequirement::WorkloadPid,
@@ -200,7 +200,7 @@ protected:
 			return PollBootstrapKind::DeltaFastPollSequence;
 		}
 		if (binding.catalogId == "#system_ram_used_bytes" || binding.catalogId == "#swap_used_bytes" ||
-			binding.catalogId == "#process_rss_bytes" || binding.catalogId == "#cpu_mhz") {
+			binding.catalogId == "#process_rss_bytes" || binding.catalogId == "#cpu_frequency_ghz") {
 			return PollBootstrapKind::ImmediateSample;
 		}
 		return PollBootstrapKind::None;
@@ -316,7 +316,7 @@ private:
 		} else if (catalogId == "#system_ram_used_bytes" || catalogId == "#swap_used_bytes" ||
 				   catalogId == "#system_ram_total_bytes" || catalogId == "#swap_total_bytes") {
 			(void)meminfoFile_.Open(kProcMeminfoPath);
-		} else if (catalogId == "#cpu_mhz") {
+		} else if (catalogId == "#cpu_frequency_ghz") {
 			(void)cpuinfoFile_.Open(kProcCpuinfoPath);
 		} else if (catalogId == "#process_rss_bytes" && !workloadStatusPath_.empty()) {
 			(void)statusFile_.Open(workloadStatusPath_);
@@ -354,7 +354,7 @@ private:
 			PollMeminfo_(*binding, nowNs);
 		} else if (binding->catalogId == "#process_rss_bytes") {
 			PollProcessRss_(*binding, nowNs);
-		} else if (binding->catalogId == "#cpu_mhz") {
+		} else if (binding->catalogId == "#cpu_frequency_ghz") {
 			PollCpuMhz_(*binding, nowNs);
 		}
 	}
@@ -444,7 +444,8 @@ private:
 		}
 		NotePollSourceReadSuccess(cpuinfoReadState_);
 		if (const auto avgMhz = ParseCpuinfoAvgMhz(*cpuinfoContent)) {
-			EmitMeasurement(binding.streamId, TimestampNs{nowNs}, *avgMhz);
+			// Export GHz for Windows PresentMon 2.3.1 CPUFrequency column compatibility.
+			EmitMeasurement(binding.streamId, TimestampNs{nowNs}, *avgMhz / 1000.0);
 		}
 	}
 

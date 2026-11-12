@@ -132,6 +132,14 @@ TEST_CASE("fdinfo discovery filters by drm-driver", "[unit][ci][telemetry][fdinf
 	REQUIRE(xePaths.size() == 1);
 }
 
+TEST_CASE("fdinfo rediscover period gate", "[unit][ci][telemetry][fdinfo]")
+{
+	constexpr uint64_t period = pcom::kIntelFdinfoRediscoverPeriodNs;
+	REQUIRE_FALSE(pcom::ShouldRediscoverIntelFdinfoPaths(period, 0, period));
+	REQUIRE_FALSE(pcom::ShouldRediscoverIntelFdinfoPaths(period + period / 2, period, period));
+	REQUIRE(pcom::ShouldRediscoverIntelFdinfoPaths(period + period, period, period));
+}
+
 TEST_CASE("fdinfo gather parses xe RCS cycle lines", "[unit][ci][telemetry][fdinfo]")
 {
 	const auto procRoot = TempProcRoot();

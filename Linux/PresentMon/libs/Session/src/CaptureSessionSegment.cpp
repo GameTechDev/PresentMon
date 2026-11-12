@@ -88,6 +88,8 @@ std::size_t CaptureSessionSegment::FinalizeAndWrite(CaptureSessionWorkload& work
 	rpt::CaptureSegmentFramePackage framePackage{};
 	framePackage.sessionStartNs = static_cast<std::uint64_t>(segmentStartNs);
 	framePackage.frameRecords = std::move(frameRecords);
+	framePackage.allFrameCsvColumns = config.outputOptions.allFrameCsvColumns;
+	framePackage.keepFirstFrame = config.outputOptions.keepFirstFrame;
 	for (const SessionLoadout::FrameExportColumn& column : workload.FrameExportColumns()) {
 		framePackage.frameExportCatalog.push_back(column.leaf);
 	}

@@ -158,11 +158,16 @@ struct CaptureCommandResult
 struct FrameCsvGpuStats
 {
 	std::size_t dataRows = 0;
+	std::size_t applicationRows = 0;
 	std::size_t gpuLoadRows = 0;
+	std::size_t gpuMemoryTotalRows = 0;
 	std::size_t gpuCoreClockRows = 0;
 	double maxGpuLoad = 0.0;
+	std::uint64_t maxGpuMemoryTotalBytes = 0;
 	double maxGpuCoreClockMhz = 0.0;
+	bool foundApplicationColumn = false;
 	bool foundGpuUtilizationColumn = false;
+	bool foundGpuMemoryTotalColumn = false;
 	bool foundGpuFrequencyColumn = false;
 };
 
@@ -202,7 +207,9 @@ struct FrameCsvGpuStats
 	}
 
 	std::string line;
+	std::optional<std::size_t> applicationIndex;
 	std::optional<std::size_t> gpuUtilIndex;
+	std::optional<std::size_t> gpuMemoryTotalIndex;
 	std::optional<std::size_t> gpuFrequencyIndex;
 	while (std::getline(file, line)) {
 		if (line.empty() || line[0] == '#') {
@@ -213,24 +220,42 @@ struct FrameCsvGpuStats
 			if (FindCsvColumnIndex(headerFields, "SwapChainAddress") == std::nullopt) {
 				continue;
 			}
+			applicationIndex = FindCsvColumnIndex(headerFields, "Application");
 			gpuUtilIndex = FindCsvColumnIndex(headerFields, "GPUUtilization");
+			gpuMemoryTotalIndex = FindCsvColumnIndex(headerFields, "GPUMemTotalSize");
 			gpuFrequencyIndex = FindCsvColumnIndex(headerFields, "GPUFrequency");
+			stats.foundApplicationColumn = applicationIndex.has_value();
 			stats.foundGpuUtilizationColumn = gpuUtilIndex.has_value();
+			stats.foundGpuMemoryTotalColumn = gpuMemoryTotalIndex.has_value();
 			stats.foundGpuFrequencyColumn = gpuFrequencyIndex.has_value();
 			continue;
 		}
 
 		++stats.dataRows;
 		const auto fields = SplitCsvLine(line);
-		if (gpuUtilIndex.has_value() && *gpuUtilIndex < fields.size() && !fields[*gpuUtilIndex].empty()) {
+		if (applicationIndex.has_value() && *applicationIndex < fields.size() && !fields[*applicationIndex].empty() &&
+			fields[*applicationIndex] != "NA") {
+			++stats.applicationRows;
+		}
+		if (gpuUtilIndex.has_value() && *gpuUtilIndex < fields.size() && !fields[*gpuUtilIndex].empty() &&
+			fields[*gpuUtilIndex] != "NA") {
 			++stats.gpuLoadRows;
 			try {
 				stats.maxGpuLoad = std::max(stats.maxGpuLoad, std::stod(fields[*gpuUtilIndex]));
 			} catch (...) {
 			}
 		}
+		if (gpuMemoryTotalIndex.has_value() && *gpuMemoryTotalIndex < fields.size() &&
+			!fields[*gpuMemoryTotalIndex].empty() && fields[*gpuMemoryTotalIndex] != "NA") {
+			++stats.gpuMemoryTotalRows;
+			try {
+				const std::uint64_t totalBytes = (std::uint64_t)std::stoull(fields[*gpuMemoryTotalIndex]);
+				stats.maxGpuMemoryTotalBytes = std::max(stats.maxGpuMemoryTotalBytes, totalBytes);
+			} catch (...) {
+			}
+		}
 		if (gpuFrequencyIndex.has_value() && *gpuFrequencyIndex < fields.size() &&
-			!fields[*gpuFrequencyIndex].empty()) {
+			!fields[*gpuFrequencyIndex].empty() && fields[*gpuFrequencyIndex] != "NA") {
 			++stats.gpuCoreClockRows;
 			try {
 				stats.maxGpuCoreClockMhz = std::max(stats.maxGpuCoreClockMhz, std::stod(fields[*gpuFrequencyIndex]));
@@ -239,6 +264,64 @@ struct FrameCsvGpuStats
 		}
 	}
 	return stats;
+}
+
+[[nodiscard]] bool HeaderHasCompatiblePresentColumns(const std::filesystem::path& csvPath)
+{
+	std::ifstream file(csvPath);
+	if (!file) {
+		return false;
+	}
+	std::string line;
+	while (std::getline(file, line)) {
+		if (line.empty() || line[0] == '#') {
+			continue;
+		}
+		const auto headerFields = SplitCsvLine(line);
+		if (FindCsvColumnIndex(headerFields, "SwapChainAddress") == std::nullopt) {
+			continue;
+		}
+		return FindCsvColumnIndex(headerFields, "TimeInSeconds").has_value() &&
+			   FindCsvColumnIndex(headerFields, "msBetweenPresents").has_value() &&
+			   FindCsvColumnIndex(headerFields, "ProcessID").has_value() &&
+			   FindCsvColumnIndex(headerFields, "TimeInMs") == std::nullopt &&
+			   FindCsvColumnIndex(headerFields, "PresentedFrameTimeMs") == std::nullopt &&
+			   FindCsvColumnIndex(headerFields, "ProcessId") == std::nullopt;
+	}
+	return false;
+}
+
+[[nodiscard]] bool EveryFrameCsvColumnHasSample(const std::filesystem::path& csvPath)
+{
+	std::ifstream file(csvPath);
+	if (!file) {
+		return false;
+	}
+
+	std::string line;
+	if (!std::getline(file, line)) {
+		return false;
+	}
+	const std::vector<std::string> headerFields = SplitCsvLine(line);
+	if (headerFields.empty()) {
+		return false;
+	}
+	std::vector<bool> sampled(headerFields.size(), false);
+	std::size_t dataRows = 0;
+	while (std::getline(file, line)) {
+		if (line.empty() || line[0] == '#') {
+			continue;
+		}
+		const std::vector<std::string> fields = SplitCsvLine(line);
+		if (fields.size() != headerFields.size()) {
+			return false;
+		}
+		++dataRows;
+		for (std::size_t i = 0; i < fields.size(); ++i) {
+			sampled[i] = sampled[i] || (!fields[i].empty() && fields[i] != "NA");
+		}
+	}
+	return dataRows > 0 && std::ranges::all_of(sampled, [](const bool hasSample) { return hasSample; });
 }
 
 constexpr const char* kBasicCaptureDurationSeconds = "15";
@@ -275,6 +358,13 @@ TEST_CASE("gravitymark present capture end-to-end", "[integration][gravitymark]"
 	const auto fps = ParseDoubleField(run.combinedOutput, "fps_avg:");
 	REQUIRE(fps.has_value());
 	REQUIRE(*fps > 0.0);
+
+	const auto expectedFrames = std::filesystem::current_path() / "run-gravitymark-vk-benchmark_frames.csv";
+	std::error_code ec;
+	const auto resolvedFrames = std::filesystem::weakly_canonical(expectedFrames, ec);
+	REQUIRE_FALSE(ec);
+	REQUIRE(std::filesystem::exists(resolvedFrames));
+	REQUIRE(EveryFrameCsvColumnHasSample(resolvedFrames));
 }
 
 TEST_CASE("gravitymark telemetry in frame csv reports intel gpu load and core clock",
@@ -291,8 +381,8 @@ TEST_CASE("gravitymark telemetry in frame csv reports intel gpu load and core cl
 		std::filesystem::path(PMON_SOURCE_DIR) / "scripts" / "run-gravitymark-vk-benchmark.sh";
 	REQUIRE(std::filesystem::exists(benchmarkScript));
 
-	const std::vector<std::string> cmd{PMON_PRESENTMON_EXE, "--duration", kTelemetryCaptureDurationSeconds, "--",
-									   benchmarkScript.string()};
+	const std::vector<std::string> cmd{PMON_PRESENTMON_EXE, "--duration", kTelemetryCaptureDurationSeconds,
+									   "--all-columns",		"--",		  benchmarkScript.string()};
 
 	const auto expectedFrames = std::filesystem::current_path() / "run-gravitymark-vk-benchmark_frames.csv";
 
@@ -309,14 +399,22 @@ TEST_CASE("gravitymark telemetry in frame csv reports intel gpu load and core cl
 	REQUIRE_FALSE(ec);
 	REQUIRE(std::filesystem::exists(resolvedFrames));
 
+	REQUIRE(HeaderHasCompatiblePresentColumns(resolvedFrames));
+
 	const auto stats = AnalyzeFrameCsvGpuColumns(resolvedFrames);
-	INFO("frame rows=" << stats.dataRows << " gpu_load_rows=" << stats.gpuLoadRows
+	INFO("frame rows=" << stats.dataRows << " application_rows=" << stats.applicationRows << " gpu_load_rows="
+					   << stats.gpuLoadRows << " gpu_memory_total_rows=" << stats.gpuMemoryTotalRows
 					   << " gpu_core_clock_rows=" << stats.gpuCoreClockRows);
+	REQUIRE(stats.foundApplicationColumn);
 	REQUIRE(stats.foundGpuUtilizationColumn);
+	REQUIRE(stats.foundGpuMemoryTotalColumn);
 	REQUIRE(stats.foundGpuFrequencyColumn);
 	REQUIRE(stats.dataRows > kMinFrameCsvRows);
+	REQUIRE(stats.applicationRows == stats.dataRows);
 	REQUIRE(stats.gpuLoadRows > kMinFrameCsvGpuMetricRows);
 	REQUIRE(stats.maxGpuLoad > 20.0);
+	REQUIRE(stats.gpuMemoryTotalRows == stats.dataRows);
+	REQUIRE(stats.maxGpuMemoryTotalBytes > 1024ULL * 1024 * 1024);
 	REQUIRE(stats.gpuCoreClockRows > kMinFrameCsvGpuMetricRows);
 	REQUIRE(stats.maxGpuCoreClockMhz > 500.0);
 

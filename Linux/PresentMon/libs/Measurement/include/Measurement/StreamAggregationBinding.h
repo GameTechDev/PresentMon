@@ -61,6 +61,14 @@ inline constexpr StreamAggregationBinding kFrameEssentialSegmentSample{
 	.frameTimeAnchor = false,
 	.segmentSampleEachEvent = true,
 };
+
+/// Group-correlated frame field that may be absent while still contributing emitted values to segment statistics.
+inline constexpr StreamAggregationBinding kFrameOptionalSegmentSample{
+	.participation = StreamAggregationParticipation::Frame,
+	.frameEssentiality = FrameStreamEssentiality::Optional,
+	.frameTimeAnchor = false,
+	.segmentSampleEachEvent = true,
+};
 } // namespace aggb
 } // namespace pmon::lin::msr
 

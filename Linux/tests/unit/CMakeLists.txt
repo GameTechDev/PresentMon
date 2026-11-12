@@ -19,12 +19,14 @@ add_executable(presentmon_linux_unit_tests
   capture_hotkey_binding_test.cpp
   capture_signal_toggle_test.cpp
   capture_sighup_test.cpp
+  capture_startup_test.cpp
   layer_log_test.cpp
   vklayer_manifest_test.cpp
   telemetry_parse_test.cpp
   telemetry_frame_csv_test.cpp
   telemetry_fdinfo_gather_test.cpp
-  intel_gpu_vram_total_test.cpp
+  intel_gpu_hwmon_common_test.cpp
+  intel_drm_memory_query_test.cpp
   intel_xe_gt_clock_discover_test.cpp
   telemetry_rapl_gather_test.cpp
   intel_rapl_permission_test.cpp
