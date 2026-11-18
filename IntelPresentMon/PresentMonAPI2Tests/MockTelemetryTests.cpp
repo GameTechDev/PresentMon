@@ -91,6 +91,18 @@ namespace MockTelemetryTests
         }
     };
 
+    TEST_CLASS(MockTelemetryWaveformTests)
+    {
+    public:
+        TEST_METHOD(MockGpuPowerHasPeriodicSpikesOverSineBaseline)
+        {
+            Assert::AreEqual(100.0, tel::mock::ComputeSpikingSineSample(0.0));
+            Assert::AreEqual(10.0, tel::mock::ComputeSpikingSineSample(1.25), 0.001);
+            Assert::AreEqual(0.0, tel::mock::ComputeSpikingSineSample(3.75), 0.001);
+            Assert::AreEqual(100.0, tel::mock::ComputeSpikingSineSample(19.1));
+        }
+    };
+
     TEST_CLASS(MockTelemetryProviderTests)
     {
         TestFixture fixture_;

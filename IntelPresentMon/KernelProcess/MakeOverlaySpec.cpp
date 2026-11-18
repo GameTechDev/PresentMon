@@ -11,6 +11,7 @@
 #include "../PresentMonAPIWrapperCommon/Introspection.h"
 #include "../Interprocess/source/SystemDeviceId.h"
 #include "../Core/source/pmon/QualifiedMetricAvailability.h"
+#include <algorithm>
 #include <optional>
 
 namespace kproc
@@ -322,6 +323,10 @@ namespace kproc
                         sheets.back()->InsertRaw<at::graphMaxValueRight>((double)graph.graphType.rangeRight[1]);
                         sheets.back()->InsertRaw<at::graphMinCount>((double)graph.graphType.countRange[0]);
                         sheets.back()->InsertRaw<at::graphMaxCount>((double)graph.graphType.countRange[1]);
+                        const auto shrinkDelay = graph.graphType.autoScaleShrinkDelay < 0.f
+                            ? -1.f
+                            : std::clamp(graph.graphType.autoScaleShrinkDelay, 0.f, 10.f);
+                        sheets.back()->InsertRaw<at::graphAutoscaleShrinkDelay>((double)shrinkDelay);
                         sheets.back()->InsertRaw<at::backgroundColor>(backgroundColor);
                         sheets.back()->InsertRaw<at::textColor>(textColor);
                         // since border is 0px, these settings do nothing

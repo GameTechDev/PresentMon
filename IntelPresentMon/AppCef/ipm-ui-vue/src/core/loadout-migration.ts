@@ -146,6 +146,20 @@ const migrations: Migration[] = [
             );
         },
     },
+    {
+        version: "1.1.0",
+        migrate: (file, _intro): void => {
+            let graphCount = 0;
+            for (const widget of file.widgets) {
+                if (widget.widgetType === WidgetType.Graph) {
+                    const graph = widget as Graph;
+                    graph.graphType.autoScaleShrinkDelay = 2.5;
+                    graphCount++;
+                }
+            }
+            console.info(`Migrated loadout to 1.1.0; initialized autoscale shrink delay for ${graphCount} graph(s)`);
+        },
+    },
 ];
 
 migrations.sort((a, b) => compareVersions(a.version, b.version));

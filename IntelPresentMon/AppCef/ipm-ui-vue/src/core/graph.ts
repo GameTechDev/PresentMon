@@ -19,6 +19,7 @@ export interface Graph extends Widget {
         autoLeft: boolean,
         autoRight: boolean,
         autoCount: boolean,
+        autoScaleShrinkDelay: number,
     },
     gridColor: RgbaColor;
     dividerColor: RgbaColor;
@@ -48,6 +49,7 @@ export function makeDefaultGraph(metric: QualifiedMetric): Graph {
           autoLeft: true,
           autoRight: true,
           autoCount: false,
+          autoScaleShrinkDelay: 2.5,
         },
         gridColor: {
           r: 47,

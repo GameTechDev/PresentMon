@@ -60,11 +60,11 @@ namespace p2c::gfx::lay
 		mutable std::optional<float> autoRightMax;
 		// only applies to histogram
 		mutable std::optional<int> autoCountMax;
-		double autoScalingShrinkCooldown = 2.5;
-		mutable double autoScalingTimestampLeftMin = 0.;
-		mutable double autoScalingTimestampLeftMax = 0.;
-		mutable double autoScalingTimestampRightMin = 0.;
-		mutable double autoScalingTimestampRightMax = 0.;
-		mutable double autoScalingTimestampCount = 0.;
+		double autoScalingShrinkDelay = 2.5;
+		mutable std::optional<double> autoScalingShrinkStartLeftMin;
+		mutable std::optional<double> autoScalingShrinkStartLeftMax;
+		mutable std::optional<double> autoScalingShrinkStartRightMin;
+		mutable std::optional<double> autoScalingShrinkStartRightMax;
+		mutable std::optional<double> autoScalingShrinkStartCount;
 	};
 }
