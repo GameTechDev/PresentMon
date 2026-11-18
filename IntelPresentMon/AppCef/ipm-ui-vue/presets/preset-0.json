@@ -1,7 +1,7 @@
 {
    "signature": {
       "code": "p2c-cap-load",
-      "version": "1.0.0"
+      "version": "1.1.0"
    },
    "widgets": [
       {
@@ -178,7 +178,8 @@
             ],
             "autoLeft": true,
             "autoRight": true,
-            "autoCount": false
+            "autoCount": false,
+            "autoScaleShrinkDelay": 2.5
          },
          "gridColor": {
             "r": 47,

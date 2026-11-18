@@ -66,18 +66,20 @@ const typeCountRangeTextMax = computed({
 const autoScaleShrinkSlider = computed({
   get: () => {
     const delay = graph.value.graphType.autoScaleShrinkDelay;
-    return delay < 0 ? 0 : autoScaleShrinkSliderMax - Math.round(delay * autoScaleShrinkStepsPerSecond);
+    return delay < 0
+      ? autoScaleShrinkSliderMax
+      : Math.min(Math.round(delay * autoScaleShrinkStepsPerSecond), autoScaleShrinkSliderMax - 1);
   },
   set: (position:number) => {
-    graph.value.graphType.autoScaleShrinkDelay = position === 0
+    graph.value.graphType.autoScaleShrinkDelay = position === autoScaleShrinkSliderMax
       ? -1
-      : (autoScaleShrinkSliderMax - position) / autoScaleShrinkStepsPerSecond;
+      : position / autoScaleShrinkStepsPerSecond;
   },
 });
 
 function formatAutoScaleShrinkDelay(position: number): string {
-  if (position === 0) return '\u221e';
-  const delay = (autoScaleShrinkSliderMax - position) / autoScaleShrinkStepsPerSecond;
+  if (position === autoScaleShrinkSliderMax) return '\u221e';
+  const delay = position / autoScaleShrinkStepsPerSecond;
   return `${delay}s`;
 }
 

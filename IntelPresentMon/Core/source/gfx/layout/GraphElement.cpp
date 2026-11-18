@@ -286,7 +286,7 @@ namespace p2c::gfx::lay
 		}
 
 		std::optional<double> currentTime;
-		const auto isShrinkBlocked = [&](std::optional<double>& shrinkStart, double now) {
+		const auto updateShrinkTimerAndCheckBlocked = [&](std::optional<double>& shrinkStart, double now) {
 			if (autoScalingShrinkDelay < 0.) {
 				shrinkStart.reset();
 				return true;
@@ -351,7 +351,7 @@ namespace p2c::gfx::lay
 			// persisted for the configured delay. Growth always remains immediate.
 			currentTime = GetCurrentTime_();
 			if (autoLeftMin && *newLeftMin > *autoLeftMin) {
-				if (isShrinkBlocked(autoScalingShrinkStartLeftMin, *currentTime)) {
+				if (updateShrinkTimerAndCheckBlocked(autoScalingShrinkStartLeftMin, *currentTime)) {
 					newLeftMin = *autoLeftMin;
 				}
 			}
@@ -359,7 +359,7 @@ namespace p2c::gfx::lay
 				autoScalingShrinkStartLeftMin.reset();
 			}
 			if (autoLeftMax && *newLeftMax < *autoLeftMax) {
-				if (isShrinkBlocked(autoScalingShrinkStartLeftMax, *currentTime)) {
+				if (updateShrinkTimerAndCheckBlocked(autoScalingShrinkStartLeftMax, *currentTime)) {
 					newLeftMax = *autoLeftMax;
 				}
 			}
@@ -367,7 +367,7 @@ namespace p2c::gfx::lay
 				autoScalingShrinkStartLeftMax.reset();
 			}
 			if (autoRightMin && *newRightMin > *autoRightMin) {
-				if (isShrinkBlocked(autoScalingShrinkStartRightMin, *currentTime)) {
+				if (updateShrinkTimerAndCheckBlocked(autoScalingShrinkStartRightMin, *currentTime)) {
 					newRightMin = *autoRightMin;
 				}
 			}
@@ -375,7 +375,7 @@ namespace p2c::gfx::lay
 				autoScalingShrinkStartRightMin.reset();
 			}
 			if (autoRightMax && *newRightMax < *autoRightMax) {
-				if (isShrinkBlocked(autoScalingShrinkStartRightMax, *currentTime)) {
+				if (updateShrinkTimerAndCheckBlocked(autoScalingShrinkStartRightMax, *currentTime)) {
 					newRightMax = *autoRightMax;
 				}
 			}
@@ -427,7 +427,7 @@ namespace p2c::gfx::lay
 					autoScalingShrinkStartCount.reset();
 				}
 				else if (max < autoCountMax) {
-					if (!isShrinkBlocked(autoScalingShrinkStartCount, *currentTime)) {
+					if (!updateShrinkTimerAndCheckBlocked(autoScalingShrinkStartCount, *currentTime)) {
 						autoCountMax = max;
 						scaling = true;
 					}

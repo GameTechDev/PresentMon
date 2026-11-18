@@ -28,7 +28,6 @@ namespace MockTelemetryTests
 {
     namespace
     {
-        inline constexpr double kTwoPi = 6.283185307179586;
         inline constexpr double kValueTolerance = 1.0;
 
         double ExpectedMockValue_(int64_t requestQpc, uint32_t arrayIndex)
@@ -36,7 +35,8 @@ namespace MockTelemetryTests
             const double qpcFrequency = util::GetTimestampFrequencyDouble();
             const double tSec = (double)requestQpc / qpcFrequency;
             const double phase = (double)arrayIndex * tel::mock::kMockSinePhasePerIndex;
-            return 50.0 + 50.0 * std::sin(kTwoPi * (tSec / tel::mock::kMockSinePeriodSec + phase));
+            return 50.0 + 50.0 * std::sin(
+                tel::mock::kMockTwoPi * (tSec / tel::mock::kMockSinePeriodSec + phase));
         }
 
         std::optional<uint32_t> FindMockGpuDeviceId_(const pmapi::intro::Root& intro)
