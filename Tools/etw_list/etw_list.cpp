@@ -1099,7 +1099,7 @@ int wmain(
                         "}\n"
                         "\n",
                         showKeywords ? "Keyword " : "uint64_t",
-                        showKeywords ? "(Keyword) " : "");
+                        showKeywords ? "(enum Keyword) " : "");
 
                     for (auto const& event : events) {
                         printf("EVENT_DESCRIPTOR_DECL(%-*ls, 0x%04x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%04x, 0x%016llx);\n",

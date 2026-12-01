@@ -74,7 +74,7 @@ enum class Channel : uint8_t {
     static uint8_t  const Level   = level_; \
     static uint8_t  const Opcode  = opcode_; \
     static uint16_t const Task    = task_; \
-    static Keyword  const Keyword = (Keyword) keyword_; \
+    static Keyword  const Keyword = (enum Keyword) keyword_; \
 }
 
 EVENT_DESCRIPTOR_DECL(AdapterAllocation_DCStart      , 0x0023, 0x03, 0x11, 0x00, 0x03, 0x0015, 0x4000000000000040);
