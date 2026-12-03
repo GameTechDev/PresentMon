@@ -3,7 +3,9 @@
 #include <CommonUtilities/rng/OptionalMinMax.h>
 #include "../Interprocess/source/act/ActionHelper.h"
 #include "LogSetup.h"
+#include "PresentMon.h"
 #include <cereal/types/unordered_set.hpp>
+#include <algorithm>
 #include <vector>
 
 namespace pmon::svc::acts
@@ -67,6 +69,11 @@ namespace pmon::svc::acts
                 UpdateMetricUsage();
             }
         }
+        // a session that only connected (e.g. introspection) still pulls memory back into
+        // the working set, so its end counts as a possible idle transition
+        if (recomputeGlobal) {
+            pPmon->NotifyIdleTransition();
+        }
     }
     void ActionExecutionContext::UpdateTelemetryPeriod() const
     {
@@ -110,7 +117,10 @@ namespace pmon::svc::acts
         if (pSessionMap != nullptr) {
             for (const auto& sessionEntry : *pSessionMap) {
                 const auto& session = sessionEntry.second;
-                if (!session.trackedPids.empty() || !session.metricUsage.empty()) {
+                // same rule as the idle check: frame-only and static-only metric use leave the
+                // service idle, so they must not keep the flusher waking
+                if (!session.trackedPids.empty() ||
+                    std::ranges::any_of(session.metricUsage, PresentMon::IsTelemetryUse)) {
                     active = true;
                     break;
                 }

@@ -19,7 +19,9 @@ namespace pmon::tel::mock
     class MockTelemetryProvider : public TelemetryProvider
     {
     public:
-        MockTelemetryProvider();
+        // withoutGpuIdentity: the mock GPU reports no LUID or PCI bus, as some real providers do
+        // when their adapter lookup fails (for testing the never-released coordinator path)
+        explicit MockTelemetryProvider(bool withoutGpuIdentity = false);
         ~MockTelemetryProvider() override = default;
         ProviderCapabilityMap GetCaps() override;
         const TelemetryDeviceFingerprint& GetFingerPrint(ProviderDeviceId providerDeviceId) const override;

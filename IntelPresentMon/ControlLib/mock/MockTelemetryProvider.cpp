@@ -58,7 +58,7 @@ namespace pmon::tel::mock
         }
     }
 
-    MockTelemetryProvider::MockTelemetryProvider()
+    MockTelemetryProvider::MockTelemetryProvider(bool withoutGpuIdentity)
     {
         {
             DeviceState_ gpu{};
@@ -67,7 +67,9 @@ namespace pmon::tel::mock
             gpu.fingerprint.vendor = PM_DEVICE_VENDOR_UNKNOWN;
             gpu.fingerprint.deviceName = kMockGpuDeviceName;
             gpu.fingerprint.isIntegratedAdapter = false;
-            gpu.fingerprint.luid = { 0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x00, 0x00, 0x01 };
+            if (!withoutGpuIdentity) {
+                gpu.fingerprint.luid = { 0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x00, 0x00, 0x01 };
+            }
             gpu.caps = BuildMockGpuCaps_();
             devicesById_.emplace(gpu.providerDeviceId, std::move(gpu));
         }

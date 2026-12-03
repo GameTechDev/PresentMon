@@ -93,6 +93,9 @@ void EventFlushThreadEntry_(Service* const srv, PresentMon* const pm)
             // TODO: GetActiveStreams is not technically thread-safe, reconsider fixing this stuff in Service
             if (!pm->HasLiveTargets()) {
                 pmlog_dbg("ETW flush loop entering dormancy due to 0 active streams");
+                // the last live target can end by process exit without any untrack call, so
+                // this is also where that idle transition is noticed
+                pm->NotifyIdleTransition();
                 break;
             }
             if (auto flushPeriodMs = pm->GetEtwFlushPeriod()) {
@@ -124,35 +127,146 @@ void TelemetryThreadEntry_(Service* const srv, PresentMon* const pm, ipc::Servic
             return;
         }
 
+        // GetDeviceUsageEvent() hands out one event per call site, created unsignaled on first
+        // request. Get it once, before any client can exist, and use it for every wait below so
+        // no usage change can be signaled to an event this thread is not waiting on.
+        const auto hDeviceUsage = pm->GetDeviceUsageEvent();
+
         if (WaitAnyEvent(srv->GetClientSessionHandle(), srv->GetServiceStopHandle()) == 1) {
             pmlog_dbg("Exiting telemetry thread before initialization");
             return;
         }
 
+        const auto MakeCoordinator = [pm] {
+            return std::make_unique<pmon::tel::TelemetryCoordinator>(
+                pm->GetGpuTelemetryPeriod(),
+                clio::Options::Get().enableMockTelemetry,
+                clio::Options::Get().mockTelemetryWithoutIdentity);
+        };
+
+        // devices and statics are registered to IPC once and stay valid for the life of the
+        // service; the coordinator (and the GPU driver stack it loads) only lives while needed
         pmon::util::QpcTimer timer;
-        pmon::tel::TelemetryCoordinator coordinator{
-            pm->GetGpuTelemetryPeriod(),
-            clio::Options::Get().enableMockTelemetry };
-        coordinator.RegisterDevicesToIpc(*pComms);
-        coordinator.PopulateStaticsToIpc(*pComms);
+        pm->SetTelemetryResident(true);
+        auto pCoordinator = MakeCoordinator();
+        pCoordinator->RegisterDevicesToIpc(*pComms);
+        pCoordinator->PopulateStaticsToIpc(*pComms);
+        const auto registeredDevices = pCoordinator->GetDeviceIdentity();
         pmlog_info(std::format(
             "Finished populating telemetry introspection, {} seconds elapsed",
             timer.Mark()));
+        // a rebuilt coordinator must be matched to the registered GPUs; if they could not all be
+        // identified reliably, keep this coordinator for the life of the service instead
+        const bool canReleaseCoordinator = registeredDevices.has_value();
+        pm->NoteTelemetryCoordinatorReleasable(canReleaseCoordinator);
+        if (!canReleaseCoordinator) {
+            pmlog_warn("Telemetry coordinator will never be released on this system: not every GPU "
+                "could be identified reliably (see the GPU identity warnings above). The vendor "
+                "telemetry libraries stay loaded and keep their memory committed while idle; "
+                "the working set is still trimmed.");
+        }
+
+        // after this long without any telemetry metric use, release the coordinator: the
+        // vendor telemetry libraries (e.g. IGCL -> Level Zero -> graphics compiler) account
+        // for tens of MB of private commit, and are rebuilt on the next metric use
+        constexpr auto coordinatorReleaseDelay = 10s;
+        // measured from the last telemetry use; usage events that carry no telemetry
+        // (e.g. frame-only queries) do not push it out
+        using Clock = std::chrono::steady_clock;
+        auto releaseDeadline = Clock::now() + coordinatorReleaseDelay;
+
+        // set when the coordinator went idle but could not be released
+        bool coordinatorIdle = false;
+        // a failed rebuild is retried while telemetry is still in use: a client polling an
+        // existing query does not report its metric use again, so no usage event would arrive.
+        // The delay backs off so a persistent failure does not wake (and log) too often.
+        constexpr auto minRebuildRetryDelay = 2s;
+        constexpr auto maxRebuildRetryDelay = 60s;
+        std::optional<std::chrono::milliseconds> rebuildRetryDelay;
 
         IntervalWaiter waiter{ 0.1 };
         while (true) {
             pmlog_dbg("(re)starting telemetry idle wait");
-            if (WaitAnyEvent(pm->GetDeviceUsageEvent(), srv->GetServiceStopHandle()) == 1) {
+            if (pCoordinator && !coordinatorIdle) {
+                // single timeout (not a poll): wakes at most once per idle period
+                const auto remaining = std::max(releaseDeadline - Clock::now(), Clock::duration::zero());
+                const auto evt = WaitAnyEventFor(remaining,
+                    hDeviceUsage, srv->GetServiceStopHandle());
+                if (!evt) {
+                    if (canReleaseCoordinator) {
+                        pCoordinator.reset();
+                        pm->NoteTelemetryCoordinatorReleased();
+                        pmlog_info("Released telemetry coordinator after idle period");
+                    }
+                    else {
+                        coordinatorIdle = true;
+                        pmlog_info("Telemetry idle, but the telemetry coordinator cannot be released "
+                            "on this system (not every GPU could be identified reliably); keeping "
+                            "it loaded");
+                    }
+                    // the service may now be idle; if so the main thread trims the pages
+                    // the driver stack left behind in the working set
+                    pm->SetTelemetryResident(false);
+                    continue;
+                }
+                if (*evt == 1) {
+                    pmlog_dbg("telemetry received exit code, thread exiting");
+                    return;
+                }
+            }
+            else if (rebuildRetryDelay) {
+                // wakes on a usage change, or retries the rebuild after the delay
+                const auto evt = WaitAnyEventFor(*rebuildRetryDelay,
+                    hDeviceUsage, srv->GetServiceStopHandle());
+                if (evt && *evt == 1) {
+                    pmlog_dbg("telemetry received exit code, thread exiting");
+                    return;
+                }
+            }
+            else if (WaitAnyEvent(hDeviceUsage, srv->GetServiceStopHandle()) == 1) {
                 pmlog_dbg("telemetry received exit code, thread exiting");
                 return;
             }
 
             auto pMetricUse = pm->GetDeviceMetricUsageSnapshot();
-            if (!pMetricUse || pMetricUse->empty()) {
-                coordinator.SetMetricUse({});
+            if (!pMetricUse || !PresentMon::HasTelemetryUse(*pMetricUse)) {
+                if (pCoordinator) {
+                    pCoordinator->SetMetricUse({});
+                }
+                // nothing to rebuild for; the next telemetry use triggers a fresh attempt
+                rebuildRetryDelay.reset();
                 pmlog_dbg("received device usage event, but no telemetry device metrics were active");
                 continue;
             }
+
+            if (!pCoordinator) {
+                try {
+                    timer.Mark();
+                    pm->SetTelemetryResident(true);
+                    pCoordinator = MakeCoordinator();
+                    pCoordinator->RemapToDeviceIdentity(*registeredDevices);
+                    pm->NoteTelemetryCoordinatorRebuilt();
+                    pmlog_info(std::format("Rebuilt telemetry coordinator, {} seconds elapsed",
+                        timer.Mark()));
+                    rebuildRetryDelay.reset();
+                }
+                catch (...) {
+                    pCoordinator.reset();
+                    pm->SetTelemetryResident(false);
+                    rebuildRetryDelay = rebuildRetryDelay
+                        ? std::min<std::chrono::milliseconds>(*rebuildRetryDelay * 2, maxRebuildRetryDelay)
+                        : std::chrono::milliseconds{ minRebuildRetryDelay };
+                    pmlog_error(util::ReportException("Failed rebuilding telemetry coordinator; will retry"))
+                        .pmwatch(rebuildRetryDelay->count());
+                    continue;
+                }
+            }
+            else if (coordinatorIdle) {
+                coordinatorIdle = false;
+                pm->SetTelemetryResident(true);
+                pmlog_dbg("resuming telemetry on the retained coordinator");
+            }
+            auto& coordinator = *pCoordinator;
 
             pmlog_dbg("entering telemetry active poll loop");
             while (!WaitAnyEventFor(0ms, srv->GetServiceStopHandle())) {
@@ -161,8 +275,9 @@ void TelemetryThreadEntry_(Service* const srv, PresentMon* const pm, ipc::Servic
                 }
 
                 pMetricUse = pm->GetDeviceMetricUsageSnapshot();
-                if (!pMetricUse || pMetricUse->empty()) {
+                if (!pMetricUse || !PresentMon::HasTelemetryUse(*pMetricUse)) {
                     coordinator.SetMetricUse({});
+                    releaseDeadline = Clock::now() + coordinatorReleaseDelay;
                     break;
                 }
 
@@ -178,6 +293,10 @@ void TelemetryThreadEntry_(Service* const srv, PresentMon* const pm, ipc::Servic
     }
     catch (...) {
         pmlog_error(util::ReportException("Failure in telemetry loop"));
+        // the coordinator was destroyed during unwinding; don't block idle trimming forever
+        if (pm) {
+            pm->SetTelemetryResident(false);
+        }
     }
 }
 
@@ -279,8 +398,28 @@ void PresentMonMainThread(Service* const pSvc)
         }
 
         // check trace sessions on request while waiting for service stop event
-        while (util::win::WaitAnyEvent(pSvc->GetServiceStopHandle(), pm.GetCheckTraceSessionsHandle()) == 1) {
-            pm.CheckTraceSessions();
+        if (const auto hIdleTrim = pm.GetIdleTrimHandle()) {
+            // also trim the working set once after startup and after each transition to idle;
+            // the timer is one-shot, so this thread still sleeps indefinitely while idle
+            pm.NotifyIdleTransition();
+            while (true) {
+                const auto signaled = util::win::WaitAnyEvent(pSvc->GetServiceStopHandle(),
+                    pm.GetCheckTraceSessionsHandle(), hIdleTrim);
+                if (signaled == 0) {
+                    break;
+                }
+                if (signaled == 1) {
+                    pm.CheckTraceSessions();
+                }
+                else {
+                    pm.TrimWorkingSetIfIdle();
+                }
+            }
+        }
+        else {
+            while (util::win::WaitAnyEvent(pSvc->GetServiceStopHandle(), pm.GetCheckTraceSessionsHandle()) == 1) {
+                pm.CheckTraceSessions();
+            }
         }
 
         // Drain the action server while PresentMon, ETW, and the broadcaster are still alive.
