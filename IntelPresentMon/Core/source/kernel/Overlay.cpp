@@ -429,8 +429,16 @@ namespace p2c::kern
     void Overlay::DrainWriter_()
     {
         // consume frames still queued for the current target; only valid while its stream is tracked
-        if (pWriter) {
+        if (!pWriter) {
+            return;
+        }
+        // best effort: a failure here must not mask the caller's teardown (target-lost signal,
+        // writer reset, retarget), so log it and let the caller continue
+        try {
             pWriter->Process();
+        }
+        catch (...) {
+            pmlog_warn("Failed to drain queued capture frames: " + ReportException().first);
         }
     }
 
