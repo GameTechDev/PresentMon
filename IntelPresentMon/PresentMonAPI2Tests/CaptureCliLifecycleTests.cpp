@@ -5,6 +5,7 @@
 #include "Folders.h"
 #include "TestProcess.h"
 #include "../CommonUtilities/test/MachineExpectations.h"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -111,20 +112,29 @@ namespace CaptureCliLifecycleTests
 		return files;
 	}
 
-	static bool CsvLooksPopulated_(const fs::path& path)
+	// A capture only proves something if it recorded frames: the header row alone is not enough.
+	static bool CsvHasFrameRow_(const fs::path& path)
 	{
-		std::error_code ec;
-		const auto size = fs::file_size(path, ec);
-		if (ec || size < 32) {
-			return false;
-		}
 		std::ifstream file{ path };
 		std::string header;
-		std::getline(file, header);
-		return header.find("Application") != std::string::npos ||
-			header.find("Process") != std::string::npos ||
-			header.find("CPU") != std::string::npos ||
-			!header.empty();
+		if (!std::getline(file, header) || !header.starts_with("Application,")) {
+			return false;
+		}
+		const auto separators = std::count(header.begin(), header.end(), ',');
+		for (std::string row; std::getline(file, row);) {
+			// a complete frame row has one field per header column
+			if (!row.empty() && std::count(row.begin(), row.end(), ',') == separators) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	static bool WaitForFrameRow_(const fs::path& path)
+	{
+		return WaitFor_(machine::ScaleWait(10s), [&] {
+			return CsvHasFrameRow_(path);
+		});
 	}
 
 	TEST_CLASS(CaptureCliLifecycleTests)
@@ -165,7 +175,7 @@ namespace CaptureCliLifecycleTests
 
 			Assert::IsTrue(created.filename().string().starts_with("pmcap-"),
 				L"default capture filename should use the pmcap- prefix");
-			Assert::IsTrue(CsvLooksPopulated_(created), L"default capture CSV should be readable");
+			Assert::IsTrue(CsvHasFrameRow_(created), L"default capture CSV should contain frame rows");
 			std::error_code ec;
 			fs::remove(created, ec);
 		}
@@ -188,13 +198,14 @@ namespace CaptureCliLifecycleTests
 			Assert::IsTrue(WaitFor_(machine::ScaleWait(5s), [&] {
 				return fs::exists(outCsv);
 			}), L"output CSV should exist once capture is armed");
+			Assert::IsTrue(WaitForFrameRow_(outCsv), L"capture should record frames before user stop");
 
 			kernel.WriteStdin("%q\n");
 			Assert::IsTrue(kernel.WaitForExit(machine::ScaleWait(15s)),
 				L"user stop should end capture promptly");
 			Assert::AreEqual(0, kernel.GetExitCode());
 			Assert::IsTrue(fs::exists(outCsv), L"user-stop capture should leave an output CSV");
-			Assert::IsTrue(CsvLooksPopulated_(outCsv), L"user-stop capture CSV should be readable");
+			Assert::IsTrue(CsvHasFrameRow_(outCsv), L"user-stop capture CSV should contain frame rows");
 			fs::remove(outCsv, ec);
 		}
 
@@ -216,13 +227,14 @@ namespace CaptureCliLifecycleTests
 			Assert::IsTrue(WaitFor_(machine::ScaleWait(5s), [&] {
 				return fs::exists(outCsv);
 			}), L"output CSV should exist once capture is armed");
+			Assert::IsTrue(WaitForFrameRow_(outCsv), L"capture should record frames before target exit");
 
 			presenter.Murder();
 			Assert::IsTrue(kernel.WaitForExit(machine::ScaleWait(15s)),
 				L"target exit should finish capture without waiting for full duration");
 			Assert::AreEqual(0, kernel.GetExitCode());
 			Assert::IsTrue(fs::exists(outCsv), L"target-exit capture should leave an output CSV");
-			Assert::IsTrue(CsvLooksPopulated_(outCsv), L"target-exit capture CSV should be readable");
+			Assert::IsTrue(CsvHasFrameRow_(outCsv), L"target-exit capture CSV should contain frame rows");
 			fs::remove(outCsv, ec);
 		}
 

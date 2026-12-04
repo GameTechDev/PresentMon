@@ -157,6 +157,7 @@ namespace kproc
 			{
 				reason.store(CaptureUserStopReason::None);
 				event.Reset();
+				teardownDone.Reset();
 			}
 			void Signal(CaptureUserStopReason stopReason)
 			{
@@ -167,6 +168,8 @@ namespace kproc
 			}
 
 			util::win::Event event;
+			// signalled once capture teardown has finished, so a console close handler can wait on it
+			util::win::Event teardownDone;
 			std::atomic<CaptureUserStopReason> reason{ CaptureUserStopReason::None };
 		};
 
@@ -178,6 +181,10 @@ namespace kproc
 			return state;
 		}
 
+		// Upper bound on holding the process open after a console close. Windows gives close
+		// handlers only a few seconds before it terminates the process, so stay well inside that.
+		constexpr auto kConsoleCloseTeardownTimeout = 4s;
+
 		BOOL WINAPI CaptureConsoleCtrlHandler_(DWORD signal)
 		{
 			if (signal == CTRL_C_EVENT || signal == CTRL_BREAK_EVENT || signal == CTRL_CLOSE_EVENT) {
@@ -188,8 +195,9 @@ namespace kproc
 					: CaptureUserStopReason::ConsoleClose;
 				CaptureUserStopState_().Signal(reason);
 				if (signal == CTRL_CLOSE_EVENT) {
-					// Give the main thread time to finish capture teardown before the OS kills us.
-					Sleep(1000);
+					// The OS ends the process as soon as this handler returns, so hold it open
+					// until capture teardown has actually finished (bounded by the close timeout).
+					util::win::WaitAnyEventFor(kConsoleCloseTeardownTimeout, CaptureUserStopState_().teardownDone);
 				}
 				return TRUE;
 			}
@@ -206,6 +214,9 @@ namespace kproc
 			}
 			~ScopedCaptureConsoleCtrlHandler()
 			{
+				// declared before the kernel and the other capture objects in WinMain, so they are
+				// already torn down (capture file finalized) by the time this runs
+				CaptureUserStopState_().teardownDone.Set();
 				SetConsoleCtrlHandler(CaptureConsoleCtrlHandler_, FALSE);
 			}
 			ScopedCaptureConsoleCtrlHandler(const ScopedCaptureConsoleCtrlHandler&) = delete;

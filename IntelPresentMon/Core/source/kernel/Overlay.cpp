@@ -283,6 +283,7 @@ namespace p2c::kern
             pmlog_dbg("Target found dead")
                 .pmwatch(proc.pid)
                 .pmwatch(proc.parentId);
+            DrainWriter_();
             throw TargetLostException{};
         }
         pPackMapper->Populate(pm->GetTracker(), timestamp);
@@ -425,6 +426,14 @@ namespace p2c::kern
         }
     }
 
+    void Overlay::DrainWriter_()
+    {
+        // consume frames still queued for the current target; only valid while its stream is tracked
+        if (pWriter) {
+            pWriter->Process();
+        }
+    }
+
     void Overlay::InitiateClose()
     {
         if (!pWindow) return;
@@ -447,6 +456,8 @@ namespace p2c::kern
                     pmlog_dbg("Target found dead")
                         .pmwatch(proc.pid)
                         .pmwatch(proc.parentId);
+                    // capture the tail of the target's frames before the stream is dropped
+                    DrainWriter_();
                     throw TargetLostException{};
                 }
             }
@@ -517,6 +528,8 @@ namespace p2c::kern
                 frameAdapterId) };
         }
         else if (!active && pWriter) {
+            // write out frames queued since the last trace tick before closing the file
+            DrainWriter_();
             pWriter.reset();
         }
 
@@ -621,8 +634,12 @@ namespace p2c::kern
             .pmwatch(proc_.hWnd)
             .pmwatch(::pmon::util::str::ToNarrow(proc_.name));
 
+        // consume frames still queued for the outgoing target before its stream is dropped
+        DrainWriter_();
+
+        // headless overlays have no window to take a position from
         std::optional<Vec2I> pos;
-        if (pWindow->Standard()) {
+        if (pWindow && pWindow->Standard()) {
             pos = pWindow->GetPosition();
         }
 
@@ -638,6 +655,9 @@ namespace p2c::kern
         // clear pm so that stream isn't closed when this overlay dies
         // (because we manually close it above)
         pm = nullptr;
+        // carry any active capture over to the new target rather than silently ending it
+        pNewOverlay->pWriter = std::move(pWriter);
+        pNewOverlay->UpdateCaptureStatusText_();
         return pNewOverlay;
     }
 
