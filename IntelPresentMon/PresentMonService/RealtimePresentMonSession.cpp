@@ -244,6 +244,8 @@ PM_STATUS RealtimePresentMonSession::StartEtwSession() {
 
     // Report error if we failed to start a new session
     if (status != ERROR_SUCCESS) {
+        pmlog_error("Failed to start realtime ETW session")
+            .pmwatch(*opt.etwSessionName).hr(status);
         pm_consumer_.reset();
         switch (status) {
         case ERROR_ALREADY_EXISTS:
