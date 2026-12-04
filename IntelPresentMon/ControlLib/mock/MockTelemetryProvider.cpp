@@ -15,8 +15,6 @@ namespace pmon::tel::mock
 {
     namespace
     {
-        inline constexpr double kTwoPi = 6.283185307179586;
-
         ProviderDeviceId kMockGpuProviderDeviceId_ = 1;
         ProviderDeviceId kMockSystemProviderDeviceId_ = 2;
 
@@ -31,6 +29,7 @@ namespace pmon::tel::mock
             const MetricDiscoverSpec specs[] = {
                 { PM_METRIC_GPU_VENDOR, AvailableScalar_ },
                 { PM_METRIC_GPU_NAME, AvailableScalar_ },
+                { PM_METRIC_GPU_POWER, AvailableScalar_ },
                 { PM_METRIC_GPU_FAN_SPEED, []() {
                     return DiscoverOutcome{
                         .arraySize = kMockGpuFanArraySize,
@@ -106,7 +105,14 @@ namespace pmon::tel::mock
         const double qpcFrequency = GetTimestampFrequencyDouble();
         const double tSec = (double)requestQpc / qpcFrequency;
         const double phase = (double)arrayIndex * kMockSinePhasePerIndex;
-        return 50.0 + 50.0 * std::sin(kTwoPi * (tSec / kMockSinePeriodSec + phase));
+        return 50.0 + 50.0 * std::sin(kMockTwoPi * (tSec / kMockSinePeriodSec + phase));
+    }
+
+    double MockTelemetryProvider::ComputeSpikeSample_(int64_t requestQpc)
+    {
+        const double qpcFrequency = GetTimestampFrequencyDouble();
+        const double tSec = (double)requestQpc / qpcFrequency;
+        return ComputeSpikingSineSample(tSec);
     }
 
     TelemetryMetricValue MockTelemetryProvider::PollMetric(
@@ -130,6 +136,8 @@ namespace pmon::tel::mock
         }
 
         switch (metricId) {
+        case PM_METRIC_GPU_POWER:
+            return ComputeSpikeSample_(requestQpc);
         case PM_METRIC_GPU_FAN_SPEED:
         case PM_METRIC_CPU_CORE_TEMPERATURE:
             return ComputeSineSample_(requestQpc, arrayIndex);

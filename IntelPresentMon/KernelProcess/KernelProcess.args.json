@@ -121,10 +121,6 @@
       "Command": "--ui-flag enable-chromium-debug"
     },
     {
-      "Id": "c8f4e2a1-9b3d-4f7e-a1c2-6d5e8f0b2a14",
-      "Command": "--svc-flag enable-mock-telemetry"
-    },
-    {
       "Id": "a82f2a21-c9de-460e-8f38-b10026e23809",
       "Command": "capture",
       "Items": [
@@ -181,6 +177,10 @@
         {
           "Id": "9364f1fd-7146-4233-9e19-83cd7e3b7ddb",
           "Command": "--log-middleware-copy"
+        },
+        {
+          "Id": "c8f4e2a1-9b3d-4f7e-a1c2-6d5e8f0b2a14",
+          "Command": "--svc-flag enable-mock-telemetry"
         }
       ]
     },

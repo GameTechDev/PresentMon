@@ -61,6 +61,7 @@ namespace p2c::gfx::lay::sty::at
 	tem(graphAutoscaleLeft, ResolvedT<bool>, true, false, false) \
 	tem(graphAutoscaleRight, ResolvedT<bool>, true, false, false) \
 	tem(graphAutoscaleCount, ResolvedT<bool>, true, false, false) \
+	tem(graphAutoscaleShrinkDelay, ResolvedT<float>, true, false, 2.5) \
 	tem(graphTimeWindow, ResolvedT<float>, true, false, 5.) \
 	tem(graphBinCount, ResolvedT<int>, true, false, 40.) \
 	tem(graphMinCount, ResolvedT<int>, true, false, 0.) \
