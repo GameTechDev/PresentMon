@@ -156,6 +156,9 @@ namespace p2c::kern
     Overlay::~Overlay()
     {
         if (pm) {
+            // write out frames still queued for this target while its stream is tracked, so teardown
+            // does not depend on a queued SetCaptureState(false) having been processed
+            DrainWriter_();
             try { pm->StopTracking(); }
             catch (...) {}
         }
@@ -283,6 +286,7 @@ namespace p2c::kern
             pmlog_dbg("Target found dead")
                 .pmwatch(proc.pid)
                 .pmwatch(proc.parentId);
+            DrainWriter_();
             throw TargetLostException{};
         }
         pPackMapper->Populate(pm->GetTracker(), timestamp);
@@ -403,6 +407,19 @@ namespace p2c::kern
         return (pWriter && hideDuringCapture) || hideAlways;
     }
 
+    void Overlay::ApplyVisibility_()
+    {
+        if (!pWindow) return;
+
+        if (IsHidden_()) {
+            pWindow->Hide();
+        }
+        else {
+            pWindow->Show();
+            pWindow->Reorder(proc.hWnd);
+        }
+    }
+
     void Overlay::Render_()
     {
         if (!pWindow) return;
@@ -425,6 +442,22 @@ namespace p2c::kern
         }
     }
 
+    void Overlay::DrainWriter_()
+    {
+        // consume frames still queued for the current target; only valid while its stream is tracked
+        if (!pWriter) {
+            return;
+        }
+        // best effort: a failure here must not mask the caller's teardown (target-lost signal,
+        // writer reset, retarget), so log it and let the caller continue
+        try {
+            pWriter->Process();
+        }
+        catch (...) {
+            pmlog_warn("Failed to drain queued capture frames: " + ReportException().first);
+        }
+    }
+
     void Overlay::InitiateClose()
     {
         if (!pWindow) return;
@@ -440,10 +473,23 @@ namespace p2c::kern
         const auto targetTimestamp = samplingWaiter.TargetTimeToTimestamp(waitResult.targetSec);
         pmon::Timekeeper::LockNow();
 
-        if (scheduler_.AtPoll() && !IsHidden_()) {
-            pmlog_mark mkPoll;
-            UpdateGraphData_((uint64_t)targetTimestamp);
-            pmlog_perf(clog::p::overlay)("Data update time").mark(mkPoll);
+        if (scheduler_.AtPoll()) {
+            // Headless / hideAlways still needs a liveness poll so target exit can finish capture.
+            if (IsHidden_()) {
+                if (!IsTargetLive()) {
+                    pmlog_dbg("Target found dead")
+                        .pmwatch(proc.pid)
+                        .pmwatch(proc.parentId);
+                    // capture the tail of the target's frames before the stream is dropped
+                    DrainWriter_();
+                    throw TargetLostException{};
+                }
+            }
+            else {
+                pmlog_mark mkPoll;
+                UpdateGraphData_((uint64_t)targetTimestamp);
+                pmlog_perf(clog::p::overlay)("Data update time").mark(mkPoll);
+            }
         }
         if (scheduler_.AtRender()) {
             // handle hide during move logic (show if time elapsed and now otherwise hidden)
@@ -480,14 +526,18 @@ namespace p2c::kern
                 fullPath = std::move(*pSpec->captureFullPathOverride);
             }
             else {
-                const auto folder = FR::Get().Resolve(FR::Folder::Documents, FR::capturesSubdirectory);
+                const auto folder = !pSpec->capturePath.empty()
+                    ? pSpec->capturePath
+                    : FR::Get().Resolve(FR::Folder::Documents, FR::capturesSubdirectory);
                 fullPath = std::format(L"{0}\\{1}-{3}-{2:%y}{2:%m}{2:%d}-{2:%H}{2:%M}{2:%OS}.csv",
                     folder, pSpec->captureName, now, proc.name);
             }
             // create optional path for stats file
             auto fullStatsPath = [&]() -> std::optional<std::wstring> {
                 if (pSpec->generateStats) {
-                    const auto folder = FR::Get().Resolve(FR::Folder::Documents, FR::capturesSubdirectory);
+                    const auto folder = !pSpec->capturePath.empty()
+                        ? pSpec->capturePath
+                        : FR::Get().Resolve(FR::Folder::Documents, FR::capturesSubdirectory);
                     return std::format(L"{0}\\{1}-{3}-{2:%y}{2:%m}{2:%d}-{2:%H}{2:%M}{2:%OS}-stats.csv",
                         folder, pSpec->captureName, now, proc.name);
                 }
@@ -502,19 +552,12 @@ namespace p2c::kern
                 frameAdapterId) };
         }
         else if (!active && pWriter) {
+            // write out frames queued since the last trace tick before closing the file
+            DrainWriter_();
             pWriter.reset();
         }
 
-        // handle window visibility
-        if (pWindow) {
-            if (IsHidden_()) {
-                pWindow->Hide();
-            }
-            else {
-                pWindow->Show();
-                pWindow->Reorder(proc.hWnd);
-            }
-        }
+        ApplyVisibility_();
 
         // update indicator on overlay
         UpdateCaptureStatusText_();
@@ -596,6 +639,8 @@ namespace p2c::kern
         pm = nullptr;
         pNewOverlay->pWriter = std::move(pWriter);
         pNewOverlay->UpdateCaptureStatusText_();
+        // the new window was created visible, so apply hide-during-capture to the carried-over writer
+        pNewOverlay->ApplyVisibility_();
         return pNewOverlay;
     }
     std::unique_ptr<Overlay> Overlay::RetargetPidClone(::pmon::util::win::Process proc_)
@@ -606,8 +651,12 @@ namespace p2c::kern
             .pmwatch(proc_.hWnd)
             .pmwatch(::pmon::util::str::ToNarrow(proc_.name));
 
+        // consume frames still queued for the outgoing target before its stream is dropped
+        DrainWriter_();
+
+        // headless overlays have no window to take a position from
         std::optional<Vec2I> pos;
-        if (pWindow->Standard()) {
+        if (pWindow && pWindow->Standard()) {
             pos = pWindow->GetPosition();
         }
 
@@ -623,6 +672,11 @@ namespace p2c::kern
         // clear pm so that stream isn't closed when this overlay dies
         // (because we manually close it above)
         pm = nullptr;
+        // carry any active capture over to the new target rather than silently ending it
+        pNewOverlay->pWriter = std::move(pWriter);
+        pNewOverlay->UpdateCaptureStatusText_();
+        // the new window was created visible, so apply hide-during-capture to the carried-over writer
+        pNewOverlay->ApplyVisibility_();
         return pNewOverlay;
     }
 

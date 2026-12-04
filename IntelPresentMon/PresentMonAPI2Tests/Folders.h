@@ -67,6 +67,12 @@ namespace CaptureCliWaitTests
 	static constexpr const char* logFolder_ = "TestLogs\\CaptureCliWait";
 }
 
+namespace CaptureCliLifecycleTests
+{
+	static constexpr const char* logFolder_ = "TestLogs\\CaptureCliLifecycle";
+	static constexpr const char* outFolder_ = "TestOutput\\CaptureCliLifecycle";
+}
+
 namespace MockTelemetryTests
 {
 	static constexpr const char* logFolder_ = "TestLogs\\MockTelemetry";
