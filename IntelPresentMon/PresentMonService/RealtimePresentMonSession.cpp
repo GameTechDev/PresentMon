@@ -44,7 +44,9 @@ RealtimePresentMonSession::RealtimePresentMonSession(svc::FrameBroadcaster& broa
 {
     pBroadcaster = &broadcaster;
     ResetEtwFlushPeriod();
-    StartEtwSession();
+    if (auto const status = StartEtwSession(); status != PM_STATUS_SUCCESS) {
+        pmlog_error("Failed to start ETW session at service startup; will retry on first tracking request").code(status);
+    }
 }
 
 bool RealtimePresentMonSession::IsTraceSessionActive() {
@@ -244,6 +246,8 @@ PM_STATUS RealtimePresentMonSession::StartEtwSession() {
 
     // Report error if we failed to start a new session
     if (status != ERROR_SUCCESS) {
+        pmlog_error("Failed to start realtime ETW session")
+            .pmwatch(*opt.etwSessionName).hr(status);
         pm_consumer_.reset();
         switch (status) {
         case ERROR_ALREADY_EXISTS:
