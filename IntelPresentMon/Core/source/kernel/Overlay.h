@@ -67,6 +67,7 @@ namespace p2c::kern
         void Render_();
         void UpdateCaptureStatusText_();
         void DrainWriter_();
+        void ApplyVisibility_();
         void UpdateDataSets_();
         std::unique_ptr<win::KernelWindow> MakeWindow_(std::optional<gfx::Vec2I> pos_);
         gfx::Vec2I CalculateOverlayPosition_() const;

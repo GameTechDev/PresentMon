@@ -156,6 +156,9 @@ namespace p2c::kern
     Overlay::~Overlay()
     {
         if (pm) {
+            // write out frames still queued for this target while its stream is tracked, so teardown
+            // does not depend on a queued SetCaptureState(false) having been processed
+            DrainWriter_();
             try { pm->StopTracking(); }
             catch (...) {}
         }
@@ -404,6 +407,19 @@ namespace p2c::kern
         return (pWriter && hideDuringCapture) || hideAlways;
     }
 
+    void Overlay::ApplyVisibility_()
+    {
+        if (!pWindow) return;
+
+        if (IsHidden_()) {
+            pWindow->Hide();
+        }
+        else {
+            pWindow->Show();
+            pWindow->Reorder(proc.hWnd);
+        }
+    }
+
     void Overlay::Render_()
     {
         if (!pWindow) return;
@@ -541,16 +557,7 @@ namespace p2c::kern
             pWriter.reset();
         }
 
-        // handle window visibility
-        if (pWindow) {
-            if (IsHidden_()) {
-                pWindow->Hide();
-            }
-            else {
-                pWindow->Show();
-                pWindow->Reorder(proc.hWnd);
-            }
-        }
+        ApplyVisibility_();
 
         // update indicator on overlay
         UpdateCaptureStatusText_();
@@ -632,6 +639,8 @@ namespace p2c::kern
         pm = nullptr;
         pNewOverlay->pWriter = std::move(pWriter);
         pNewOverlay->UpdateCaptureStatusText_();
+        // the new window was created visible, so apply hide-during-capture to the carried-over writer
+        pNewOverlay->ApplyVisibility_();
         return pNewOverlay;
     }
     std::unique_ptr<Overlay> Overlay::RetargetPidClone(::pmon::util::win::Process proc_)
@@ -666,6 +675,8 @@ namespace p2c::kern
         // carry any active capture over to the new target rather than silently ending it
         pNewOverlay->pWriter = std::move(pWriter);
         pNewOverlay->UpdateCaptureStatusText_();
+        // the new window was created visible, so apply hide-during-capture to the carried-over writer
+        pNewOverlay->ApplyVisibility_();
         return pNewOverlay;
     }
 
