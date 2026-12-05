@@ -183,5 +183,200 @@ namespace MockTelemetryTests
                 AssertSampleMatchesMock_(tempRings[i].Newest(), i);
             }
         }
+
+        // the service releases its telemetry coordinator after a period with no metric use
+        // and rebuilds it on the next use; telemetry must resume on the originally registered
+        // device id with correct values
+        TEST_METHOD(TelemetryResumesAfterCoordinatorRelease)
+        {
+            mid::ActionClient client{ fixture_.GetCommonArgs().ctrlPipe };
+            auto pComms = ipc::MakeMiddlewareComms(client.GetShmPrefix(), client.GetShmSalt());
+
+            auto pIntro = pComms->GetIntrospectionRoot();
+            pmapi::intro::Root intro{ pIntro, [](auto* p) { delete p; } };
+            pmapi::EnumMap::Refresh(intro);
+
+            const auto mockGpuId = FindMockGpuDeviceId_(intro);
+            Assert::IsTrue(mockGpuId.has_value(), L"PresentMon Mock GPU device not found in introspection");
+
+            client.DispatchSync(svc::acts::SetTelemetryPeriod::Params{ .telemetrySamplePeriodMs = 100 });
+            const auto Subscribe = [&] {
+                std::unordered_set<svc::MetricUse> uses{ { PM_METRIC_GPU_FAN_SPEED, *mockGpuId, 0 } };
+                client.DispatchSync(svc::acts::ReportMetricUse::Params{ std::move(uses) });
+            };
+
+            auto& fanRing = pComms->GetGpuDataStore(*mockGpuId)
+                .telemetryData.FindRing<double>(PM_METRIC_GPU_FAN_SPEED)[0];
+
+            // active: samples flow
+            Subscribe();
+            std::this_thread::sleep_for(250ms);
+            Assert::IsFalse(fanRing.Empty(), L"No telemetry before release");
+
+            // waits until the service-reported status satisfies pred, or the timeout elapses
+            const auto WaitForStatus = [&](auto pred, std::chrono::milliseconds timeout) {
+                const auto deadline = std::chrono::steady_clock::now() + timeout;
+                auto status = fixture_.service->QueryStatus();
+                while (!pred(status) && std::chrono::steady_clock::now() < deadline) {
+                    std::this_thread::sleep_for(100ms);
+                    status = fixture_.service->QueryStatus();
+                }
+                return status;
+            };
+            const auto before = fixture_.service->QueryStatus();
+            // another GPU on this machine may lack a reliable identity, in which case the service
+            // correctly keeps the coordinator and there is no release to test
+            Assert::IsTrue(before.telemetryCoordinatorReleasable.has_value(),
+                L"Service did not report whether the telemetry coordinator is releasable");
+            if (!*before.telemetryCoordinatorReleasable) {
+                Logger::WriteMessage("Skipping: telemetry coordinator is not releasable on this machine "
+                    "(a GPU has no LUID or PCI bus; see the service log)\n");
+                return;
+            }
+
+            // idle past the release delay (10s): polling stops and the coordinator is released
+            client.DispatchSync(svc::acts::ReportMetricUse::Params{});
+            std::this_thread::sleep_for(250ms);
+            const auto idleEnd = fanRing.GetSerialRange().second;
+            const auto released = WaitForStatus([&](const auto& s) {
+                return s.telemetryCoordinatorReleases > before.telemetryCoordinatorReleases; }, 15s);
+            Assert::IsTrue(released.telemetryCoordinatorReleases > before.telemetryCoordinatorReleases,
+                L"Telemetry coordinator was not released after the idle period");
+            Assert::AreEqual(idleEnd, fanRing.GetSerialRange().second, L"Telemetry was polled while idle");
+
+            // resume: coordinator is rebuilt and samples land on the same device id
+            Subscribe();
+            const auto rebuilt = WaitForStatus([&](const auto& s) {
+                return s.telemetryCoordinatorRebuilds > before.telemetryCoordinatorRebuilds; }, 5s);
+            Assert::IsTrue(rebuilt.telemetryCoordinatorRebuilds > before.telemetryCoordinatorRebuilds,
+                L"Telemetry coordinator was not rebuilt on the next metric use");
+            const auto deadline = std::chrono::steady_clock::now() + 5s;
+            while (fanRing.GetSerialRange().second == idleEnd && std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::sleep_for(50ms);
+            }
+            Assert::IsTrue(fanRing.GetSerialRange().second > idleEnd, L"Telemetry did not resume after release");
+            AssertSampleMatchesMock_(fanRing.Newest(), 0);
+        }
+
+        // static metrics are populated to IPC once and never polled, so a client that keeps
+        // only static metrics in use must not hold the telemetry coordinator
+        TEST_METHOD(StaticOnlyUseAllowsCoordinatorRelease)
+        {
+            mid::ActionClient client{ fixture_.GetCommonArgs().ctrlPipe };
+            auto pComms = ipc::MakeMiddlewareComms(client.GetShmPrefix(), client.GetShmSalt());
+
+            auto pIntro = pComms->GetIntrospectionRoot();
+            pmapi::intro::Root intro{ pIntro, [](auto* p) { delete p; } };
+            pmapi::EnumMap::Refresh(intro);
+
+            const auto mockGpuId = FindMockGpuDeviceId_(intro);
+            Assert::IsTrue(mockGpuId.has_value(), L"PresentMon Mock GPU device not found in introspection");
+
+            client.DispatchSync(svc::acts::SetTelemetryPeriod::Params{ .telemetrySamplePeriodMs = 100 });
+            client.DispatchSync(svc::acts::ReportMetricUse::Params{
+                { { PM_METRIC_GPU_FAN_SPEED, *mockGpuId, 0 } } });
+            std::this_thread::sleep_for(250ms);
+            const auto before = fixture_.service->QueryStatus();
+            // another GPU on this machine may lack a reliable identity, in which case the service
+            // correctly keeps the coordinator and there is no release to test
+            Assert::IsTrue(before.telemetryCoordinatorReleasable.has_value(),
+                L"Service did not report whether the telemetry coordinator is releasable");
+            if (!*before.telemetryCoordinatorReleasable) {
+                Logger::WriteMessage("Skipping: telemetry coordinator is not releasable on this machine "
+                    "(a GPU has no LUID or PCI bus; see the service log)\n");
+                return;
+            }
+
+            // keep only static metrics in use: the coordinator must still be released
+            client.DispatchSync(svc::acts::ReportMetricUse::Params{ {
+                { PM_METRIC_GPU_NAME, *mockGpuId, 0 },
+                { PM_METRIC_GPU_MEM_SIZE, *mockGpuId, 0 },
+            } });
+            const auto deadline = std::chrono::steady_clock::now() + 15s;
+            auto status = fixture_.service->QueryStatus();
+            while (status.telemetryCoordinatorReleases == before.telemetryCoordinatorReleases &&
+                std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::sleep_for(100ms);
+                status = fixture_.service->QueryStatus();
+            }
+            Assert::IsTrue(status.telemetryCoordinatorReleases > before.telemetryCoordinatorReleases,
+                L"Telemetry coordinator was not released while only static metrics were in use");
+        }
+    };
+
+    // the mock GPU reports no LUID or PCI bus, so a rebuilt coordinator could not be matched to
+    // the registered devices: the service must keep its coordinator, still trim while idle, and
+    // resume telemetry on the retained coordinator
+    TEST_CLASS(MockTelemetryWithoutIdentityTests)
+    {
+        TestFixture fixture_;
+
+    public:
+        TEST_METHOD_INITIALIZE(Setup)
+        {
+            fixture_.Setup({ "--enable-mock-telemetry"s, "--mock-telemetry-without-identity"s });
+        }
+
+        TEST_METHOD_CLEANUP(Cleanup)
+        {
+            fixture_.Cleanup();
+        }
+
+        TEST_METHOD(CoordinatorKeptWhenGpuIdentityUnreliable)
+        {
+            mid::ActionClient client{ fixture_.GetCommonArgs().ctrlPipe };
+            auto pComms = ipc::MakeMiddlewareComms(client.GetShmPrefix(), client.GetShmSalt());
+
+            auto pIntro = pComms->GetIntrospectionRoot();
+            pmapi::intro::Root intro{ pIntro, [](auto* p) { delete p; } };
+            pmapi::EnumMap::Refresh(intro);
+
+            const auto mockGpuId = FindMockGpuDeviceId_(intro);
+            Assert::IsTrue(mockGpuId.has_value(), L"PresentMon Mock GPU device not found in introspection");
+
+            client.DispatchSync(svc::acts::SetTelemetryPeriod::Params{ .telemetrySamplePeriodMs = 100 });
+            const auto Subscribe = [&] {
+                std::unordered_set<svc::MetricUse> uses{ { PM_METRIC_GPU_FAN_SPEED, *mockGpuId, 0 } };
+                client.DispatchSync(svc::acts::ReportMetricUse::Params{ std::move(uses) });
+            };
+            auto& fanRing = pComms->GetGpuDataStore(*mockGpuId)
+                .telemetryData.FindRing<double>(PM_METRIC_GPU_FAN_SPEED)[0];
+
+            // active: samples flow
+            Subscribe();
+            std::this_thread::sleep_for(250ms);
+            Assert::IsFalse(fanRing.Empty(), L"No telemetry before going idle");
+            const auto before = fixture_.service->QueryStatus();
+            Assert::IsTrue(before.telemetryCoordinatorReleasable == false,
+                L"Service did not report the telemetry coordinator as non-releasable");
+
+            // idle: the coordinator goes idle after 10s and the working set is trimmed ~10s
+            // later, without the coordinator ever being released
+            client.DispatchSync(svc::acts::ReportMetricUse::Params{});
+            const auto deadline = std::chrono::steady_clock::now() + 35s;
+            auto status = fixture_.service->QueryStatus();
+            while (status.idleTrims == before.idleTrims && std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::sleep_for(200ms);
+                status = fixture_.service->QueryStatus();
+            }
+            Assert::IsTrue(status.idleTrims > before.idleTrims,
+                L"Working set was not trimmed while the retained coordinator was idle");
+            Assert::AreEqual(before.telemetryCoordinatorReleases, status.telemetryCoordinatorReleases,
+                L"Telemetry coordinator was released although GPU identity is unreliable");
+            const auto idleEnd = fanRing.GetSerialRange().second;
+
+            // resume: telemetry continues on the retained coordinator, with no rebuild
+            Subscribe();
+            const auto resumeDeadline = std::chrono::steady_clock::now() + 5s;
+            while (fanRing.GetSerialRange().second == idleEnd &&
+                std::chrono::steady_clock::now() < resumeDeadline) {
+                std::this_thread::sleep_for(50ms);
+            }
+            Assert::IsTrue(fanRing.GetSerialRange().second > idleEnd, L"Telemetry did not resume after idle");
+            AssertSampleMatchesMock_(fanRing.Newest(), 0);
+            status = fixture_.service->QueryStatus();
+            Assert::AreEqual(before.telemetryCoordinatorRebuilds, status.telemetryCoordinatorRebuilds,
+                L"Telemetry coordinator was rebuilt although it was never released");
+        }
     };
 }

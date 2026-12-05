@@ -21,13 +21,32 @@ namespace pmon::tel
     class TelemetryCoordinator
     {
     public:
+        // Maps each logical GPU device id to a key identifying the physical adapter: vendor plus
+        // LUID, else vendor plus PCI bus and PCI device/subsystem ids. Used to keep ids stable
+        // across coordinator rebuilds.
+        using DeviceIdentity = std::unordered_map<uint32_t, std::string>;
         // Constructs all known concrete providers, correlates logical devices,
         // and builds metric polling routes.
-        explicit TelemetryCoordinator(uint32_t pollRateMs, bool enableMockTelemetry = false);
+        // mockWithoutGpuIdentity: the mock GPU reports no LUID or PCI bus (testing only)
+        explicit TelemetryCoordinator(uint32_t pollRateMs, bool enableMockTelemetry = false,
+            bool mockWithoutGpuIdentity = false);
         // Registers logical CPU/GPU devices and per-device routed capabilities with IPC.
         void RegisterDevicesToIpc(ipc::ServiceComms& comms) const;
         // Populates available static data into IPC device stores.
         void PopulateStaticsToIpc(ipc::ServiceComms& comms) const;
+        // Captures the identity of the current logical GPU devices. Returns nullopt if any GPU
+        // cannot be identified reliably (no LUID or PCI bus, or two GPUs with the same identity):
+        // a rebuilt coordinator could then not be matched to these devices, so it must not be
+        // released.
+        std::optional<DeviceIdentity> GetDeviceIdentity() const;
+        // Renumbers logical GPU devices to the ids they had in a previous coordinator (as
+        // registered with IPC). GPU ordering can change between builds (e.g. sustained power
+        // limit changed), so ids must not be assumed stable. Only a device whose identity exactly
+        // matches one registered device is kept; any other device is dropped rather than risk
+        // writing its telemetry under another GPU's id.
+        void RemapToDeviceIdentity(const DeviceIdentity& original);
+        // True for metrics that are populated to IPC once and never polled.
+        static bool IsStaticMetric(PM_METRIC metricId) noexcept;
         // Returns aggregate availability across all routed logical devices.
         ipc::MetricCapabilities GetAvailability() const;
         // Broadcasts requested active telemetry polling cadence to providers that need it.
@@ -66,6 +85,7 @@ namespace pmon::tel
         void TryCreateConcreteProviders_();
         void BuildLogicalDevicesAndRoutes_();
         void ReassignGpuLogicalDeviceIdsByMemorySize_();
+        std::optional<std::string> MakeDeviceIdentityKey_(const LogicalDevice_& logicalDevice) const;
         GpuMemoryOrderingInfo_ QueryGpuMemorySize_(const LogicalDevice_& logicalDevice) const;
         GpuPowerOrderingInfo_ QueryGpuSustainedPowerLimit_(const LogicalDevice_& logicalDevice) const;
         // Maps provider devices to existing logical devices, resolving unique matches from
@@ -99,5 +119,6 @@ namespace pmon::tel
         uint32_t nextLogicalDeviceId_ = 1;
         uint32_t pollRateMs_ = 1000;
         bool enableMockTelemetry_ = false;
+        bool mockWithoutGpuIdentity_ = false;
     };
 }

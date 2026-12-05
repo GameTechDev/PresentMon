@@ -18,6 +18,7 @@
 #include "../Interprocess/source/SystemDeviceId.h"
 #include "../Interprocess/source/metadata/MetricList.h"
 #include <algorithm>
+#include <format>
 #include <functional>
 #include <limits>
 #include <sstream>
@@ -37,17 +38,6 @@ namespace pmon::tel
             uint32_t providerCoverageScore = 0;
         };
 
-        bool IsStaticMetric_(PM_METRIC metricId) noexcept
-        {
-            switch (metricId) {
-#define X_(id_, type_, ...) case id_: return type_ == PM_METRIC_TYPE_STATIC;
-                METRIC_LIST(X_)
-#undef X_
-            default:
-                return false;
-            }
-        }
-
         const char* GetDeviceNameOrUnknown_(const TelemetryDeviceFingerprint& fingerprint) noexcept
         {
             return fingerprint.deviceName.empty() ? "UNKNOWN_GPU" : fingerprint.deviceName.c_str();
@@ -55,10 +45,12 @@ namespace pmon::tel
 
     }
 
-    TelemetryCoordinator::TelemetryCoordinator(uint32_t pollRateMs, bool enableMockTelemetry)
+    TelemetryCoordinator::TelemetryCoordinator(uint32_t pollRateMs, bool enableMockTelemetry,
+        bool mockWithoutGpuIdentity)
         :
         pollRateMs_{ std::max(pollRateMs, 1u) },
-        enableMockTelemetry_{ enableMockTelemetry }
+        enableMockTelemetry_{ enableMockTelemetry },
+        mockWithoutGpuIdentity_{ mockWithoutGpuIdentity }
     {
         TryCreateConcreteProviders_();
         BuildLogicalDevicesAndRoutes_();
@@ -197,6 +189,161 @@ namespace pmon::tel
         return availability;
     }
 
+    bool TelemetryCoordinator::IsStaticMetric(PM_METRIC metricId) noexcept
+    {
+        switch (metricId) {
+#define X_(id_, type_, ...) case id_: return type_ == PM_METRIC_TYPE_STATIC;
+            METRIC_LIST(X_)
+#undef X_
+        default:
+            return false;
+        }
+    }
+
+    std::optional<std::string> TelemetryCoordinator::MakeDeviceIdentityKey_(const LogicalDevice_& logicalDevice) const
+    {
+        // built only from identifiers the provider reports when it enumerates the adapter, never
+        // from metric queries or the name: those can return failure values (e.g. 0 or a
+        // placeholder name) that would make an unchanged adapter look different.
+        // The LUID is assigned per adapter instance, so a replaced adapter gets a new one.
+        // Without a LUID, the PCI bus tells identical adapters apart and the PCI device and
+        // subsystem ids make a different adapter in the same slot a mismatch.
+        const auto fingerprint = ResolveLogicalDeviceFingerprint_(logicalDevice);
+        if (!fingerprint.luid.empty()) {
+            return std::format("{}|luid:{}", (int)fingerprint.vendor, fingerprint.LuidAsString());
+        }
+        if (fingerprint.pciBusId) {
+            const auto OptToString = [](const auto& opt) {
+                return opt ? std::to_string(*opt) : std::string{ "-" };
+            };
+            return std::format("{}|bus:{}|dev:{}|subsys:{}", (int)fingerprint.vendor,
+                *fingerprint.pciBusId, OptToString(fingerprint.pciDeviceId),
+                OptToString(fingerprint.pciSubSystemId));
+        }
+        return std::nullopt;
+    }
+
+    std::optional<TelemetryCoordinator::DeviceIdentity> TelemetryCoordinator::GetDeviceIdentity() const
+    {
+        DeviceIdentity identity;
+        std::unordered_map<std::string, uint32_t> idByKey;
+        bool reliable = true;
+        for (const auto& [logicalDeviceId, logicalDevice] : logicalDevicesById_) {
+            if (logicalDeviceId == ipc::kSystemDeviceId) {
+                continue;
+            }
+            std::optional<std::string> key;
+            try {
+                key = MakeDeviceIdentityKey_(logicalDevice);
+            }
+            catch (...) {
+                pmlog_warn(util::ReportException("Failed resolving GPU identity"))
+                    .pmwatch(logicalDeviceId);
+                reliable = false;
+                continue;
+            }
+            if (!key) {
+                const auto fingerprint = ResolveLogicalDeviceFingerprint_(logicalDevice);
+                const std::string name = GetDeviceNameOrUnknown_(fingerprint);
+                pmlog_warn("GPU has no LUID or PCI bus to identify it by")
+                    .pmwatch(logicalDeviceId)
+                    .pmwatch(name);
+                reliable = false;
+                continue;
+            }
+            if (const auto [it, inserted] = idByKey.emplace(*key, logicalDeviceId); !inserted) {
+                pmlog_warn("Two GPUs have the same identity and cannot be told apart")
+                    .pmwatch(it->second)
+                    .pmwatch(logicalDeviceId)
+                    .pmwatch(*key);
+                reliable = false;
+                continue;
+            }
+            identity.emplace(logicalDeviceId, std::move(*key));
+        }
+        if (!reliable) {
+            return std::nullopt;
+        }
+        return identity;
+    }
+
+    void TelemetryCoordinator::RemapToDeviceIdentity(const DeviceIdentity& original)
+    {
+        // registration guaranteed unique keys, so each key names exactly one registered id
+        std::unordered_map<std::string, uint32_t> originalIdByKey;
+        for (const auto& [id, key] : original) {
+            originalIdByKey.emplace(key, id);
+        }
+
+        // resolve every current GPU's key before renumbering anything
+        std::unordered_map<std::string, std::vector<uint32_t>> currentIdsByKey;
+        std::vector<uint32_t> dropped;
+        for (const auto& [logicalDeviceId, logicalDevice] : logicalDevicesById_) {
+            if (logicalDeviceId == ipc::kSystemDeviceId) {
+                continue;
+            }
+            try {
+                if (auto key = MakeDeviceIdentityKey_(logicalDevice)) {
+                    currentIdsByKey[std::move(*key)].push_back(logicalDeviceId);
+                    continue;
+                }
+                pmlog_warn("Rebuilt GPU has no LUID or PCI bus to identify it by; dropping it")
+                    .pmwatch(logicalDeviceId);
+            }
+            catch (...) {
+                pmlog_warn(util::ReportException("Failed resolving rebuilt GPU identity; dropping it"))
+                    .pmwatch(logicalDeviceId);
+            }
+            dropped.push_back(logicalDeviceId);
+        }
+
+        std::unordered_map<uint32_t, LogicalDevice_> remapped;
+        remapped.reserve(logicalDevicesById_.size());
+        if (auto nh = logicalDevicesById_.extract(ipc::kSystemDeviceId); !nh.empty()) {
+            remapped.insert(std::move(nh));
+        }
+        std::unordered_set<uint32_t> matchedOriginalIds;
+        for (const auto& [key, currentIds] : currentIdsByKey) {
+            if (currentIds.size() > 1) {
+                for (const auto currentId : currentIds) {
+                    pmlog_warn("Rebuilt GPUs have the same identity and cannot be told apart; dropping them")
+                        .pmwatch(currentId)
+                        .pmwatch(key);
+                }
+                continue;
+            }
+            const auto currentId = currentIds.front();
+            const auto itOriginal = originalIdByKey.find(key);
+            if (itOriginal == originalIdByKey.end()) {
+                pmlog_warn("Rebuilt GPU does not match any GPU registered at startup; dropping it")
+                    .pmwatch(currentId)
+                    .pmwatch(key);
+                continue;
+            }
+            const auto originalId = itOriginal->second;
+            if (originalId != currentId) {
+                pmlog_info("Remapped rebuilt GPU logical device id to its registered id")
+                    .pmwatch(currentId)
+                    .pmwatch(originalId)
+                    .pmwatch(key);
+            }
+            auto nh = logicalDevicesById_.extract(currentId);
+            nh.key() = originalId;
+            nh.mapped().logicalDeviceId = originalId;
+            remapped.insert(std::move(nh));
+            matchedOriginalIds.insert(originalId);
+        }
+        for (const auto& [id, key] : original) {
+            if (!matchedOriginalIds.contains(id)) {
+                pmlog_warn("GPU registered at startup was not matched after rebuilding telemetry; "
+                    "its telemetry is unavailable until the service restarts")
+                    .pmwatch(id)
+                    .pmwatch(key);
+            }
+        }
+        logicalDevicesById_ = std::move(remapped);
+    }
+
     void TelemetryCoordinator::SetPollRate(uint32_t pollRateMs)
     {
         pollRateMs_ = std::max(pollRateMs, 1u);
@@ -236,7 +383,9 @@ namespace pmon::tel
 
             const auto itLogical = logicalDevicesById_.find(deviceId);
             if (itLogical == logicalDevicesById_.end()) {
-                pmlog_warn("Unknown logical device id in PollToIpc request")
+                // reachable every poll when a registered device was dropped by a coordinator
+                // rebuild (see RemapToDeviceIdentity, which already warned once)
+                pmlog_dbg("Unknown logical device id in PollToIpc request")
                     .pmwatch(deviceId);
                 continue;
             }
@@ -258,7 +407,7 @@ namespace pmon::tel
                         .pmwatch(use.arrayIdx);
                     continue;
                 }
-                if (IsStaticMetric_(use.metricId)) {
+                if (IsStaticMetric(use.metricId)) {
                     continue;
                 }
 
@@ -329,7 +478,7 @@ namespace pmon::tel
 
         if (enableMockTelemetry_) {
             try {
-                auto pProvider = std::make_shared<mock::MockTelemetryProvider>();
+                auto pProvider = std::make_shared<mock::MockTelemetryProvider>(mockWithoutGpuIdentity_);
                 pProvider->SetPollRate(pollRateMs_);
                 providerPtrs_.push_back(std::move(pProvider));
             }

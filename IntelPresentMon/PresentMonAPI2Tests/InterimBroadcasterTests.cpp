@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "../CommonUtilities/win/WinAPI.h"
 #include "../CommonUtilities/win/Handle.h"
+#include <psapi.h>
 #include "../CommonUtilities/Env.h"
 #include "../CommonUtilities/PrecisionWaiter.h"
 #include "CppUnitTest.h"
@@ -1165,6 +1166,32 @@ namespace InterimBroadcasterTests
             const auto hThread = FindServiceThread_(fixture_.service->GetId(), L"pm-main");
             AssertThreadDormant_(hThread, 1s, L"Main thread ran while idle");
         }
+        // periodic log flushing follows the same rule as the idle check: telemetry metric use
+        // keeps the flusher waking, but frame-only and static-only use must not
+        TEST_METHOD(LogFlusherNoWakeWithoutTelemetryUse)
+        {
+            mid::ActionClient client{ fixture_.GetCommonArgs().ctrlPipe };
+            auto pComms = ipc::MakeMiddlewareComms(client.GetShmPrefix(), client.GetShmSalt());
+            const auto hFlusher = FindServiceThread_(fixture_.service->GetId(), L"log-flush");
+
+            // telemetry use: the flusher wakes periodically (proves the measurement can see it)
+            client.DispatchSync(svc::acts::ReportMetricUse::Params{ {
+                { PM_METRIC_CPU_UTILIZATION, ipc::kSystemDeviceId, 0 },
+            } });
+            const auto activeStart = SampleThreadCycles_(hFlusher);
+            std::this_thread::sleep_for(machine::ScaleWait(1500ms));
+            Assert::IsTrue(SampleThreadCycles_(hFlusher) > activeStart,
+                L"Log flusher did not run while telemetry metrics were in use");
+
+            // frame-only and static-only use: the flusher must stop waking
+            client.DispatchSync(svc::acts::ReportMetricUse::Params{ {
+                { PM_METRIC_CPU_BUSY, ipc::kUniversalDeviceId, 0 },
+                { PM_METRIC_GPU_NAME, 1, 0 },
+            } });
+            // let a flush already in flight finish before measuring
+            std::this_thread::sleep_for(machine::ScaleWait(1s));
+            AssertThreadDormant_(hFlusher, 2s, L"Log flusher ran with only frame and static metrics in use");
+        }
         // output thread should wake to process frames while tracking, then go dormant after untracking
         // main thread is not involved in realtime tracking and should stay dormant throughout
         TEST_METHOD(DormantAfterUntrack)
@@ -1204,6 +1231,87 @@ namespace InterimBroadcasterTests
             Assert::IsTrue(mainEnd - mainStart <= schedulingNoiseToleranceCycles,
                 std::format(L"Main thread ran during track/untrack cycle (cycle delta: {})",
                     mainEnd - mainStart).c_str());
+        }
+    };
+
+    static size_t GetProcessWorkingSet_(uint32_t pid)
+    {
+        util::win::Handle hProc{ OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) };
+        Assert::IsTrue((bool)hProc, L"Could not open service process");
+        PROCESS_MEMORY_COUNTERS counters{ .cb = sizeof(counters) };
+        Assert::IsTrue((bool)GetProcessMemoryInfo(hProc, &counters, sizeof(counters)),
+            L"Could not query service memory counters");
+        return counters.WorkingSetSize;
+    }
+
+    // track a presenter long enough for frames to flow, then untrack it; returns the
+    // service working set sampled immediately after tracking stops
+    static size_t TrackThenUntrack_(TestFixture& fixture, mid::ActionClient& client,
+        ipc::MiddlewareComms& comms)
+    {
+        auto pres = fixture.LaunchPresenter();
+        client.DispatchSync(svc::acts::SetEtwFlushPeriod::Params{ .etwFlushPeriodMs = 8 });
+        const auto trackRes = client.DispatchSync(svc::acts::StartTracking::Params{ .targetPid = pres.GetId() });
+        comms.OpenFrameDataStore(pres.GetId(), trackRes.frameSegmentName);
+        pmon::tests::WaitForFirstFrame(comms.GetFrameDataStore(pres.GetId()).frameData, "idle-trim");
+        std::this_thread::sleep_for(machine::ScaleWait(500ms));
+        client.DispatchSync(svc::acts::StopTracking::Params{ .targetPid = pres.GetId() });
+        comms.CloseFrameDataStore(pres.GetId());
+        return GetProcessWorkingSet_(fixture.service->GetId());
+    }
+
+    TEST_CLASS(IdleTrimTests)
+    {
+        TestFixture fixture_;
+    public:
+        TEST_METHOD_INITIALIZE(Setup)
+        {
+            fixture_.Setup();
+        }
+        TEST_METHOD_CLEANUP(Cleanup)
+        {
+            fixture_.Cleanup();
+        }
+        // after tracking stops the service should trim its working set once the idle
+        // timeout elapses, and the main thread should not keep waking afterwards
+        TEST_METHOD(TrimsWorkingSetAfterUntrack)
+        {
+            mid::ActionClient client{ fixture_.GetCommonArgs().ctrlPipe };
+            auto pComms = ipc::MakeMiddlewareComms(client.GetShmPrefix(), client.GetShmSalt());
+
+            const auto svcPid = fixture_.service->GetId();
+            const auto activeWs = TrackThenUntrack_(fixture_, client, *pComms);
+            // any startup trim has either already run or was skipped while tracking, so the
+            // next counted trim is the one caused by going idle
+            const auto trimsBefore = fixture_.service->QueryStatus().idleTrims;
+
+            // the service is not idle until the telemetry stack loaded by the first client
+            // session is released (10s after its last use), and the trim fires 10s (+ up to
+            // 2s coalescing tolerance) after that. Wait for the service to report the trim:
+            // the working set also shrinks when the stack unloads or when Windows trims it.
+            const auto deadline = std::chrono::steady_clock::now() + machine::ScaleWait(35s);
+            uint32_t trimsAfter = trimsBefore;
+            while (std::chrono::steady_clock::now() < deadline) {
+                trimsAfter = fixture_.service->QueryStatus().idleTrims;
+                if (trimsAfter > trimsBefore) {
+                    break;
+                }
+                std::this_thread::sleep_for(200ms);
+            }
+            Assert::IsTrue(trimsAfter > trimsBefore, L"Service did not trim its working set after going idle");
+
+            const auto idleWs = GetProcessWorkingSet_(svcPid);
+            Logger::WriteMessage(std::format("working set active={} idle={}\n", activeWs, idleWs).c_str());
+            Assert::IsTrue(idleWs <= activeWs / 2,
+                std::format(L"Working set was not reduced by the idle trim (active={} idle={})",
+                    activeWs, idleWs).c_str());
+
+            // the trim is a one-shot timer, not a poll: main thread must go back to sleep
+            // and no further trims may run while nothing changes
+            const auto hMain = FindServiceThread_(svcPid, L"pm-main");
+            AssertThreadDormant_(hMain, 2s, L"Main thread kept waking after idle trim");
+            Assert::AreEqual(trimsAfter, fixture_.service->QueryStatus().idleTrims,
+                L"Idle trim repeated while the service stayed idle");
         }
     };
 

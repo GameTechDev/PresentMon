@@ -25,12 +25,21 @@ namespace pmon::test
 			// action transport health: open sessions and acceptors currently posted
 			uint32_t actionSessionCount = 0;
 			uint32_t actionAcceptorCount = 0;
+			// idle memory: telemetry coordinator releases/rebuilds and working set trims so far
+			uint32_t telemetryCoordinatorReleases = 0;
+			uint32_t telemetryCoordinatorRebuilds = 0;
+			uint32_t idleTrims = 0;
+			// whether the telemetry coordinator may be released on this system (false when a GPU
+			// cannot be identified reliably); empty until telemetry devices are registered
+			std::optional<bool> telemetryCoordinatorReleasable;
 
 			template <class Archive>
 			void serialize(Archive& ar)
 			{
 				ar(trackedPids, frameStorePids, frameSegmentNames, telemetryPeriodMs, etwFlushPeriodMs,
-					actionSessionCount, actionAcceptorCount);
+					actionSessionCount, actionAcceptorCount,
+					telemetryCoordinatorReleases, telemetryCoordinatorRebuilds, idleTrims,
+					telemetryCoordinatorReleasable);
 			}
 		};
 	}

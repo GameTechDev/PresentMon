@@ -6,6 +6,8 @@
 #include "FrameBroadcaster.h"
 #include "MetricUse.h"
 #include "../CommonUtilities/win/Event.h"
+#include "../Interprocess/source/SystemDeviceId.h"
+#include <algorithm>
 #include <memory>
 #include <span>
 #include <unordered_set>
@@ -74,7 +76,14 @@ public:
 	}
 	auto GetTestingStatus() const
 	{
-		return pSession_->GetTestingStatus();
+		auto status = pSession_->GetTestingStatus();
+		status.telemetryCoordinatorReleases = telemetryCoordinatorReleases_;
+		status.telemetryCoordinatorRebuilds = telemetryCoordinatorRebuilds_;
+		status.idleTrims = idleTrims_;
+		if (const auto releasable = telemetryCoordinatorReleasable_.load()) {
+			status.telemetryCoordinatorReleasable = releasable == 1;
+		}
+		return status;
 	}
 	auto& GetEtwLogger()
 	{
@@ -134,12 +143,22 @@ public:
 	{
 		return metricDeviceUsage_.load(std::memory_order_acquire);
 	}
+	// True if any metric in use needs the telemetry stack to be polled. Frame metrics are
+	// reported under the universal device and are served from ETW, and static metrics are
+	// populated to IPC once at startup, so neither counts.
+	static bool HasTelemetryUse(const DeviceMetricUsage& usage);
+	// True if this one metric use needs the telemetry stack to be polled (same rule as above).
+	static bool IsTelemetryUse(const svc::MetricUse& use);
 	void SetDeviceMetricUsage(std::shared_ptr<const DeviceMetricUsage> usage)
 	{
 		if (!usage) {
 			usage = std::make_shared<DeviceMetricUsage>();
 		}
+		const bool noTelemetryUse = !HasTelemetryUse(*usage);
 		metricDeviceUsage_.store(std::move(usage), std::memory_order_release);
+		if (noTelemetryUse) {
+			NotifyIdleTransition();
+		}
 		// keep shared lock now to prevent modification to event set while we are iterating it
 		// if this were non-shared, it would cause the listeners to block immediately on wake
 		std::shared_lock lk2{ deviceUsageEvtMtx_ };
@@ -163,6 +182,30 @@ public:
 	}
 	void StartPlayback();
 	void StopPlayback();
+	// Idle working set trim. The service is idle when nothing is tracked, no telemetry
+	// metrics are in use, and the telemetry stack is unloaded. Whatever ends one of those
+	// conditions calls NotifyIdleTransition(); if the service is now idle, a one-shot timer
+	// is (re)armed, and when it fires the main thread calls TrimWorkingSetIfIdle(). Re-arming
+	// pushes the deadline out, so bursts of activity collapse into a single trim, and the
+	// trim always follows the last release of memory. No thread wakes periodically.
+	// Handle is null for playback sessions or if the timer could not be created; trimming
+	// is then disabled.
+	void NotifyIdleTransition();
+	HANDLE GetIdleTrimHandle() const
+	{
+		return idleTrimTimer_.Get();
+	}
+	bool IsIdle() const;
+	void TrimWorkingSetIfIdle();
+	// Set by the telemetry thread while its telemetry coordinator is in use. Cleared when the
+	// coordinator is released, or when it goes idle on a system where it must be kept loaded
+	// (its pages are then trimmed with the rest of the working set). The service is not idle
+	// while it is set.
+	void SetTelemetryResident(bool resident);
+	// Counted by the telemetry thread for the test-control status.
+	void NoteTelemetryCoordinatorReleased() { ++telemetryCoordinatorReleases_; }
+	void NoteTelemetryCoordinatorRebuilt() { ++telemetryCoordinatorRebuilds_; }
+	void NoteTelemetryCoordinatorReleasable(bool releasable) { telemetryCoordinatorReleasable_ = releasable ? 1 : 2; }
 private:
 	svc::FrameBroadcaster& broadcaster_;
 	svc::EtwLogger etwLogger_;
@@ -173,4 +216,11 @@ private:
 	mutable std::shared_mutex deviceUsageEvtMtx_;
 	using DeviceUsageEvtKey = std::pair<const char*, uint32_t>;
 	mutable std::unordered_map<DeviceUsageEvtKey, util::win::Event> deviceUsageEvts_;
+	util::win::Handle idleTrimTimer_;
+	std::atomic<bool> telemetryResident_ = false;
+	std::atomic<uint32_t> telemetryCoordinatorReleases_ = 0;
+	std::atomic<uint32_t> telemetryCoordinatorRebuilds_ = 0;
+	std::atomic<uint32_t> idleTrims_ = 0;
+	// 0 = not yet known, 1 = releasable, 2 = must be kept
+	std::atomic<uint8_t> telemetryCoordinatorReleasable_ = 0;
 };
