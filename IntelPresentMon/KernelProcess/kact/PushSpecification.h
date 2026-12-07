@@ -79,6 +79,7 @@ namespace ACT_NS
                 bool autoLeft;
                 bool autoRight;
                 bool autoCount;
+                float autoScaleShrinkDelay;
 
                 template<class A> void serialize(A& ar) {
                     ar(CEREAL_NVP(name),
@@ -88,7 +89,8 @@ namespace ACT_NS
                         CEREAL_NVP(countRange),
                         CEREAL_NVP(autoLeft),
                         CEREAL_NVP(autoRight),
-                        CEREAL_NVP(autoCount));
+                        CEREAL_NVP(autoCount),
+                        CEREAL_NVP(autoScaleShrinkDelay));
                 }
             } graphType;
 

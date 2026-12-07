@@ -17,6 +17,8 @@ const loadoutStore = useLoadoutStore();
 const prefs = usePreferencesStore();
 
 const suffixesEnabled = computed(() => prefs.preferences.enablePerMetricDeviceSelection);
+const autoScaleShrinkSliderMax = 101;
+const autoScaleShrinkStepsPerSecond = 10;
 
 // === Functions ===
 function parseNumber(val:string|number): number {
@@ -61,6 +63,25 @@ const typeCountRangeTextMax = computed({
   get: () => graph.value.graphType.countRange[1],
   set: (countRangeMax:string|number) => { graphType.value.countRange[1] = parseNumber(countRangeMax); }
 });
+const autoScaleShrinkSlider = computed({
+  get: () => {
+    const delay = graph.value.graphType.autoScaleShrinkDelay;
+    return delay < 0
+      ? autoScaleShrinkSliderMax
+      : Math.min(Math.round(delay * autoScaleShrinkStepsPerSecond), autoScaleShrinkSliderMax - 1);
+  },
+  set: (position:number) => {
+    graph.value.graphType.autoScaleShrinkDelay = position === autoScaleShrinkSliderMax
+      ? -1
+      : position / autoScaleShrinkStepsPerSecond;
+  },
+});
+
+function formatAutoScaleShrinkDelay(position: number): string {
+  if (position === autoScaleShrinkSliderMax) return '\u221e';
+  const delay = position / autoScaleShrinkStepsPerSecond;
+  return `${delay}s`;
+}
 
 </script>
 
@@ -172,6 +193,27 @@ const typeCountRangeTextMax = computed({
         </v-col>
         <v-col cols="9">
           <v-switch v-model="graphType.autoRight" hide-details></v-switch>
+        </v-col>
+      </v-row>
+
+      <v-row class="mt-3">
+        <v-col cols="3">
+          Autoscale Shrink Delay
+          <p class="text-medium-emphasis text-caption mb-0">Delay before autoscale shrinks the displayed range; growth is always immediate</p>
+        </v-col>
+        <v-col cols="9">
+          <v-slider
+            v-model="autoScaleShrinkSlider"
+            :min="0"
+            :max="autoScaleShrinkSliderMax"
+            :step="1"
+            thumb-label="always"
+            hide-details
+          >
+            <template v-slot:thumb-label="{ modelValue }">
+              {{ formatAutoScaleShrinkDelay(modelValue) }}
+            </template>
+          </v-slider>
         </v-col>
       </v-row>
 

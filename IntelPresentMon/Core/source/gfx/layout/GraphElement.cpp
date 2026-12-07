@@ -286,6 +286,25 @@ namespace p2c::gfx::lay
 		}
 
 		std::optional<double> currentTime;
+		const auto updateShrinkTimerAndCheckBlocked = [&](std::optional<double>& shrinkStart, double now) {
+			if (autoScalingShrinkDelay < 0.) {
+				shrinkStart.reset();
+				return true;
+			}
+			if (autoScalingShrinkDelay == 0.) {
+				shrinkStart.reset();
+				return false;
+			}
+			if (!shrinkStart) {
+				shrinkStart = now;
+				return true;
+			}
+			if (now - *shrinkStart <= autoScalingShrinkDelay) {
+				return true;
+			}
+			shrinkStart.reset();
+			return false;
+		};
 
 		// auto-scaling line values / histogram bin ranges
 		if (isAutoScalingLeft || isAutoScalingRight) {
@@ -328,34 +347,49 @@ namespace p2c::gfx::lay
 			if (*newRightMax < *newRightMin + 1.f) {
 				newRightMax = *newRightMin + 1.f;
 			}
-			// revert changes if shrinking within the cooldown period
+			// Hold each shrinking bound until its contraction opportunity has
+			// persisted for the configured delay. Growth always remains immediate.
 			currentTime = GetCurrentTime_();
-			const auto inCooldownLeftMin = *currentTime - autoScalingTimestampLeftMin <= autoScalingShrinkCooldown;
-			const auto inCooldownLeftMax = *currentTime - autoScalingTimestampLeftMax <= autoScalingShrinkCooldown;
-			const auto inCooldownRightMin = *currentTime - autoScalingTimestampRightMin <= autoScalingShrinkCooldown;
-			const auto inCooldownRightMax = *currentTime - autoScalingTimestampRightMax <= autoScalingShrinkCooldown;
-			if (newLeftMin > autoLeftMin) {
-				newLeftMin = inCooldownLeftMin ? autoLeftMin.value_or(*newLeftMin) : *newLeftMin;
+			if (autoLeftMin && *newLeftMin > *autoLeftMin) {
+				if (updateShrinkTimerAndCheckBlocked(autoScalingShrinkStartLeftMin, *currentTime)) {
+					newLeftMin = *autoLeftMin;
+				}
 			}
-			if (newLeftMax < autoLeftMax) {
-				newLeftMax = inCooldownLeftMax ? autoLeftMax.value_or(*newLeftMax) : *newLeftMax;
+			else {
+				autoScalingShrinkStartLeftMin.reset();
 			}
-			if (newRightMin > autoRightMin) {
-				newRightMin = inCooldownRightMin ? autoRightMin.value_or(*newRightMin) : *newRightMin;
+			if (autoLeftMax && *newLeftMax < *autoLeftMax) {
+				if (updateShrinkTimerAndCheckBlocked(autoScalingShrinkStartLeftMax, *currentTime)) {
+					newLeftMax = *autoLeftMax;
+				}
 			}
-			if (newRightMax < autoRightMax) {
-				newRightMax = inCooldownRightMax ? autoRightMax.value_or(*newRightMax) : *newRightMax;
+			else {
+				autoScalingShrinkStartLeftMax.reset();
+			}
+			if (autoRightMin && *newRightMin > *autoRightMin) {
+				if (updateShrinkTimerAndCheckBlocked(autoScalingShrinkStartRightMin, *currentTime)) {
+					newRightMin = *autoRightMin;
+				}
+			}
+			else {
+				autoScalingShrinkStartRightMin.reset();
+			}
+			if (autoRightMax && *newRightMax < *autoRightMax) {
+				if (updateShrinkTimerAndCheckBlocked(autoScalingShrinkStartRightMax, *currentTime)) {
+					newRightMax = *autoRightMax;
+				}
+			}
+			else {
+				autoScalingShrinkStartRightMax.reset();
 			}
 			// take action if any changes since last pass, per axis
 			if (isAutoScalingLeft) {
 				bool scaling = false;
 				if (newLeftMin != autoLeftMin) {
 					scaling = true;
-					autoScalingTimestampLeftMin = *currentTime;
 				}
 				if (newLeftMax != autoLeftMax) {
 					scaling = true;
-					autoScalingTimestampLeftMax = *currentTime;
 				}
 				if (scaling) {
 					// TODO: figure out how to not const cast this
@@ -368,11 +402,9 @@ namespace p2c::gfx::lay
 				bool scaling = false;
 				if (newRightMin != autoRightMin) {
 					scaling = true;
-					autoScalingTimestampRightMin = *currentTime;
 				}
 				if (newRightMax != autoRightMax) {
 					scaling = true;
-					autoScalingTimestampRightMax = *currentTime;
 				}
 				if (scaling) {
 					// TODO: figure out how to not const cast this
@@ -392,15 +424,16 @@ namespace p2c::gfx::lay
 				if (max > autoCountMax) {
 					autoCountMax = max;
 					scaling = true;
-					autoScalingTimestampCount = *currentTime;
+					autoScalingShrinkStartCount.reset();
 				}
 				else if (max < autoCountMax) {
-					const auto timeSinceAutoScale = *currentTime - autoScalingTimestampCount;
-					if (timeSinceAutoScale > autoScalingShrinkCooldown) {
+					if (!updateShrinkTimerAndCheckBlocked(autoScalingShrinkStartCount, *currentTime)) {
 						autoCountMax = max;
 						scaling = true;
-						autoScalingTimestampCount = *currentTime;
 					}
+				}
+				else {
+					autoScalingShrinkStartCount.reset();
 				}
 				if (scaling) {
 					// TODO: figure out how to not const cast this
@@ -419,6 +452,7 @@ namespace p2c::gfx::lay
 		isAutoScalingLeft = sp.Resolve<sty::at::graphAutoscaleLeft>();
 		isAutoScalingRight = sp.Resolve<sty::at::graphAutoscaleRight>();
 		isAutoScalingCount = sp.Resolve<sty::at::graphAutoscaleCount>();
+		autoScalingShrinkDelay = sp.Resolve<sty::at::graphAutoscaleShrinkDelay>();
 		SetCountRange(sp.Resolve<sty::at::graphMinCount>(), sp.Resolve<sty::at::graphMaxCount>());
 		SetTimeWindow(sp.Resolve<sty::at::graphTimeWindow>());
 		FlexElement::SetPosition_(pos, dimensions, sp, gfx);

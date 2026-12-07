@@ -4,6 +4,7 @@
 
 #include "../TelemetryProvider.h"
 
+#include <cmath>
 #include <cstdint>
 #include <unordered_map>
 
@@ -13,8 +14,19 @@ namespace pmon::tel::mock
     inline constexpr const char* kMockSystemDeviceName = "PresentMon Mock System";
     inline constexpr uint32_t kMockGpuFanArraySize = 3;
     inline constexpr uint32_t kMockCoreTempArraySize = 5;
+    inline constexpr double kMockTwoPi = 6.283185307179586;
     inline constexpr double kMockSinePeriodSec = 5.0;
     inline constexpr double kMockSinePhasePerIndex = 0.2;
+    inline constexpr double kMockSpikePeriodSec = 19.0;
+    inline constexpr double kMockSpikeDurationSec = 0.25;
+
+    inline double ComputeSpikingSineSample(double timeSec)
+    {
+        if (std::fmod(timeSec, kMockSpikePeriodSec) < kMockSpikeDurationSec) {
+            return 100.0;
+        }
+        return 5.0 + 5.0 * std::sin(kMockTwoPi * timeSec / kMockSinePeriodSec);
+    }
 
     class MockTelemetryProvider : public TelemetryProvider
     {
@@ -40,6 +52,7 @@ namespace pmon::tel::mock
         };
 
         static double ComputeSineSample_(int64_t requestQpc, uint32_t arrayIndex);
+        static double ComputeSpikeSample_(int64_t requestQpc);
 
         std::unordered_map<ProviderDeviceId, DeviceState_> devicesById_{};
     };
