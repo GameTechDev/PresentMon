@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "../CommonUtilities/win/WinAPI.h"
 #include "../CommonUtilities/win/Handle.h"
+#include "../CommonUtilities/win/Privileges.h"
 #include <psapi.h>
 #include "../CommonUtilities/Env.h"
 #include "../CommonUtilities/PrecisionWaiter.h"
@@ -1191,6 +1192,40 @@ namespace InterimBroadcasterTests
             // let a flush already in flight finish before measuring
             std::this_thread::sleep_for(machine::ScaleWait(1s));
             AssertThreadDormant_(hFlusher, 2s, L"Log flusher ran with only frame and static metrics in use");
+        }
+        // a tracked target that exits without an untrack call leaves a stale pid in the client's
+        // tracking record; periodic log flushing must follow the live targets, not that record
+        TEST_METHOD(LogFlusherNoWakeAfterTargetExit)
+        {
+            // target exit reaches the service through the kernel process ETW provider, which a
+            // non-elevated service cannot enable; without it the exit is never observed
+            if (!util::win::WeAreElevated()) {
+                Logger::WriteMessage("Skipping: service is not elevated, so process exit events are unavailable\n");
+                return;
+            }
+            mid::ActionClient client{ fixture_.GetCommonArgs().ctrlPipe };
+            auto pComms = ipc::MakeMiddlewareComms(client.GetShmPrefix(), client.GetShmSalt());
+            const auto hFlusher = FindServiceThread_(fixture_.service->GetId(), L"log-flush");
+
+            auto pres = fixture_.LaunchPresenter();
+            client.DispatchSync(svc::acts::SetEtwFlushPeriod::Params{ .etwFlushPeriodMs = 8 });
+            const auto trackRes = client.DispatchSync(svc::acts::StartTracking::Params{ .targetPid = pres.GetId() });
+            pComms->OpenFrameDataStore(pres.GetId(), trackRes.frameSegmentName);
+            pmon::tests::WaitForFirstFrame(pComms->GetFrameDataStore(pres.GetId()).frameData,
+                "log-flusher-target-exit");
+
+            // live tracked target: the flusher wakes periodically (proves the measurement can see it)
+            const auto activeStart = SampleThreadCycles_(hFlusher);
+            std::this_thread::sleep_for(machine::ScaleWait(1500ms));
+            Assert::IsTrue(SampleThreadCycles_(hFlusher) > activeStart,
+                L"Log flusher did not run while a tracked target was live");
+
+            // the target exits; the client keeps its session and never untracks
+            pres.Murder();
+
+            // the etw-flush loop notices the exit within one flush period and disables the flusher
+            std::this_thread::sleep_for(machine::ScaleWait(1s));
+            AssertThreadDormant_(hFlusher, 2s, L"Log flusher kept waking after the tracked target exited");
         }
         // output thread should wake to process frames while tracking, then go dormant after untracking
         // main thread is not involved in realtime tracking and should stay dormant throughout

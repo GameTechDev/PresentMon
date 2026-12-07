@@ -12,6 +12,7 @@
 #include <span>
 #include <unordered_set>
 #include <unordered_map>
+#include <mutex>
 #include <shared_mutex>
 #include <source_location>
 #include <utility>
@@ -156,6 +157,7 @@ public:
 		}
 		const bool noTelemetryUse = !HasTelemetryUse(*usage);
 		metricDeviceUsage_.store(std::move(usage), std::memory_order_release);
+		UpdatePeriodicLogFlushing();
 		if (noTelemetryUse) {
 			NotifyIdleTransition();
 		}
@@ -197,6 +199,20 @@ public:
 	}
 	bool IsIdle() const;
 	void TrimWorkingSetIfIdle();
+	// True if the service has work that needs periodic log flushing: a live target, or a
+	// telemetry metric in use. Client-side tracked-pid records do not count, because a target
+	// that exits without an untrack call leaves one behind.
+	// Limitation: a target's exit is learned from kernel process ETW events. A non-elevated
+	// service cannot enable that provider (ERROR_ACCESS_DENIED), so a target that exits without
+	// an untrack call stays live there until the client untracks it.
+	bool HasActivity() const;
+	// Recomputes HasActivity() and applies it to periodic log flushing. UpdateTracking() and
+	// SetDeviceMetricUsage() call this after changing the state, and the ETW flush loop calls it
+	// when it notices the last live target is gone (an exit changes no tracking state itself).
+	// The compute and the set are serialized, so a stale result cannot overwrite a newer one.
+	// Returns true only when this call switched flushing from on to off, i.e. activity just
+	// ended, so a caller that noticed the end of activity can follow up with NotifyIdleTransition().
+	bool UpdatePeriodicLogFlushing();
 	// Set by the telemetry thread while its telemetry coordinator is in use. Cleared when the
 	// coordinator is released, or when it goes idle on a system where it must be kept loaded
 	// (its pages are then trimmed with the rest of the working set). The service is not idle
@@ -223,4 +239,8 @@ private:
 	std::atomic<uint32_t> idleTrims_ = 0;
 	// 0 = not yet known, 1 = releasable, 2 = must be kept
 	std::atomic<uint8_t> telemetryCoordinatorReleasable_ = 0;
+	// guards logFlushEnabled_ and serializes updates to periodic log flushing; the flusher
+	// starts out disabled
+	std::mutex logFlushMtx_;
+	bool logFlushEnabled_ = false;
 };

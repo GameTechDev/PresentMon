@@ -92,10 +92,16 @@ void EventFlushThreadEntry_(Service* const srv, PresentMon* const pm)
             // go dormant if there are no active streams left
             // TODO: GetActiveStreams is not technically thread-safe, reconsider fixing this stuff in Service
             if (!pm->HasLiveTargets()) {
-                pmlog_dbg("ETW flush loop entering dormancy due to 0 active streams");
                 // the last live target can end by process exit without any untrack call, so
-                // this is also where that idle transition is noticed
-                pm->NotifyIdleTransition();
+                // this is also where that transition is noticed: stop periodic log flushing and,
+                // if that ended activity, let the idle check arm the working set trim. When the
+                // last target exits the streaming-start event stays set until the present stream
+                // moves past the exit, so this branch can repeat every flush period; only the
+                // pass that actually ends activity reports it, so the trim timer is not re-armed
+                if (pm->UpdatePeriodicLogFlushing()) {
+                    pmlog_dbg("ETW flush loop entering dormancy due to 0 active streams");
+                    pm->NotifyIdleTransition();
+                }
                 break;
             }
             if (auto flushPeriodMs = pm->GetEtwFlushPeriod()) {

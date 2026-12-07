@@ -8,6 +8,7 @@
 #include "RealtimePresentMonSession.h"
 #include "MockPresentMonSession.h"
 #include "../ControlLib/TelemetryCoordinator.h"
+#include "LogSetup.h"
 #include <VersionHelpers.h>
 #include <shlwapi.h>
 #include <psapi.h>
@@ -68,13 +69,30 @@ bool PresentMon::HasTelemetryUse(const DeviceMetricUsage& usage)
 	});
 }
 
-bool PresentMon::IsIdle() const
+bool PresentMon::HasActivity() const
 {
-	if (telemetryResident_ || HasLiveTargets()) {
-		return false;
+	if (HasLiveTargets()) {
+		return true;
 	}
 	const auto pUsage = GetDeviceMetricUsageSnapshot();
-	return !pUsage || !HasTelemetryUse(*pUsage);
+	return pUsage && HasTelemetryUse(*pUsage);
+}
+
+bool PresentMon::IsIdle() const
+{
+	return !telemetryResident_ && !HasActivity();
+}
+
+bool PresentMon::UpdatePeriodicLogFlushing()
+{
+	std::lock_guard lk{ logFlushMtx_ };
+	const bool active = HasActivity();
+	if (active == logFlushEnabled_) {
+		return false;
+	}
+	logFlushEnabled_ = active;
+	logsetup::SetPeriodicLogFlushingEnabled(active);
+	return !active;
 }
 
 void PresentMon::TrimWorkingSetIfIdle()
@@ -119,6 +137,7 @@ PresentMon::~PresentMon()
 PM_STATUS PresentMon::UpdateTracking(const std::unordered_set<uint32_t>& trackedPids)
 {
 	const auto status = pSession_->UpdateTracking(trackedPids);
+	UpdatePeriodicLogFlushing();
 	NotifyIdleTransition();
 	return status;
 }
