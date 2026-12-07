@@ -50,7 +50,6 @@ namespace pmon::svc::acts
                 .pmwatch(in.targetPid)
                 .pmwatch(trackedPids.size())
                 .code(status);
-            ctx.UpdatePeriodicLogFlushing();
             pmlog_info(std::format("StopTracking action from [{}] un-targeting [{}]", stx.remotePid, in.targetPid));
             return {};
 		}

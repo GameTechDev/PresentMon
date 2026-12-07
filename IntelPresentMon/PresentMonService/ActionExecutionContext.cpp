@@ -2,7 +2,7 @@
 #include <CommonUtilities/rng/MemberSlice.h>
 #include <CommonUtilities/rng/OptionalMinMax.h>
 #include "../Interprocess/source/act/ActionHelper.h"
-#include "LogSetup.h"
+#include "PresentMon.h"
 #include <cereal/types/unordered_set.hpp>
 #include <vector>
 
@@ -30,7 +30,6 @@ namespace pmon::svc::acts
             stx.trackedPids.clear();
             if (recomputeGlobal) {
                 pPmon->UpdateTracking(GetTrackedPidSet());
-                UpdatePeriodicLogFlushing();
             }
         }
         // etw log trace cleanup is session-local even during LocalShutdown
@@ -67,6 +66,11 @@ namespace pmon::svc::acts
                 UpdateMetricUsage();
             }
         }
+        // a session that only connected (e.g. introspection) still pulls memory back into
+        // the working set, so its end counts as a possible idle transition
+        if (recomputeGlobal) {
+            pPmon->NotifyIdleTransition();
+        }
     }
     void ActionExecutionContext::UpdateTelemetryPeriod() const
     {
@@ -102,21 +106,6 @@ namespace pmon::svc::acts
             }
         }
         pPmon->SetDeviceMetricUsage(std::move(deviceMetricUsage));
-        UpdatePeriodicLogFlushing();
-    }
-    void ActionExecutionContext::UpdatePeriodicLogFlushing() const
-    {
-        bool active = false;
-        if (pSessionMap != nullptr) {
-            for (const auto& sessionEntry : *pSessionMap) {
-                const auto& session = sessionEntry.second;
-                if (!session.trackedPids.empty() || !session.metricUsage.empty()) {
-                    active = true;
-                    break;
-                }
-            }
-        }
-        logsetup::SetPeriodicLogFlushingEnabled(active);
     }
 
     std::unordered_set<uint32_t> ActionExecutionContext::GetTrackedPidSet() const
