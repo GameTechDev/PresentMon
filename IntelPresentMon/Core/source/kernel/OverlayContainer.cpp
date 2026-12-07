@@ -78,15 +78,23 @@ namespace p2c::kern
             pOverlay->RunTick();
         }
         catch (const TargetLostException&) {
-            // if lost target is a child process, revert to root
-            if (curPid != rootPid) {
+            // if lost target is a child process, revert to root (windowed overlays only)
+            if (curPid != rootPid && !pOverlay->IsHeadless()) {
                 pmlog_dbg("Child target lost, reverting to root")
                     .pmwatch(curPid)
                     .pmwatch(rootPid);
                 curPid = rootPid;
                 pOverlay = pOverlay->RetargetPidClone(ancestorMap[curPid]);
             }
-            else throw;
+            else {
+                // headless captures end with their tracked child; there is no window to fall back on
+                if (curPid != rootPid) {
+                    pmlog_info("Headless capture child target lost, ending capture")
+                        .pmwatch(curPid)
+                        .pmwatch(rootPid);
+                }
+                throw;
+            }
         }
     }
     void OverlayContainer::SetCaptureState(bool active)

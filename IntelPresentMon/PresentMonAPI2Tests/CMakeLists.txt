@@ -67,6 +67,7 @@ add_library(
         TransportWriteDeadlineTests.cpp
         UiLaunchTests.cpp
         CaptureCliWaitTests.cpp
+        CaptureCliLifecycleTests.cpp
         "${PROJECT_SOURCE_DIR}/IntelPresentMon/CommonUtilities/test/MachineExpectations.cpp"
 )
 add_dependencies(PresentMonAPI2Tests pmon_api2_etl_csv_cases)
