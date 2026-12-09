@@ -77,6 +77,19 @@ target_link_libraries(presentmon_linux_unit_tests PRIVATE
   pmon_msr_internal
   pmon_session_internal
 )
+if(TARGET pmon_pb2_core)
+  target_sources(presentmon_linux_unit_tests PRIVATE
+    presentbench2_json_test.cpp
+    presentbench2_cube_scene_test.cpp
+    presentbench2_control_test.cpp
+    presentbench2_frame_loop_test.cpp
+    presentbench2_cli_test.cpp
+    presentbench2_interval_waiter_test.cpp
+    presentbench2_platform_selection_test.cpp
+    presentbench2_run_status_test.cpp
+  )
+  target_link_libraries(presentmon_linux_unit_tests PRIVATE pmon_pb2_core)
+endif()
 target_include_directories(presentmon_linux_unit_tests PRIVATE
   ${PMON_PRODUCT_ROOT}/libs/Measurement/Providers/Common/src
   ${PMON_PRODUCT_ROOT}/libs/Measurement/Providers/IntelHwmonProvider/src

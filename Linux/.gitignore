@@ -27,6 +27,7 @@ build.ninja
 
 # Local validation captures
 /validation-artifacts/
+/presentbench2_frames.csv
 
 # Release packages (see scripts/deploy-presentmon.sh)
 /dist/

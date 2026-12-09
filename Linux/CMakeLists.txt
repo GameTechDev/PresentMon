@@ -59,11 +59,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(CLI11)
 
+include(CTest)
+include(Catch)
+
 add_subdirectory(PresentMon)
 include(${CMAKE_SOURCE_DIR}/cmake/PmonAliases.cmake)
 pmon_apply_default_warnings()
 
-include(CTest)
-include(Catch)
-
-add_subdirectory(tests)
+if(BUILD_TESTING)
+	add_subdirectory(tests)
+endif()

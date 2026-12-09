@@ -46,7 +46,10 @@ jobs:
             clang-19 \
             cmake \
             ninja-build \
-            libvulkan-dev
+            libvulkan-dev \
+            libwayland-dev \
+            wayland-protocols \
+            libxcb1-dev
 
       - name: Configure (clang-release preset)
         run: cmake --preset clang-release -DCMAKE_CXX_COMPILER=clang++-19

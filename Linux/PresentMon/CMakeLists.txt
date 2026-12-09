@@ -10,3 +10,8 @@ add_subdirectory(libs/Reporting)
 add_subdirectory(libs/Session)
 add_subdirectory(shared/MeasurementVulkanLayer)
 add_subdirectory(apps/Console)
+
+option(PMON_BUILD_PRESENTBENCH2 "Build PresentBench2 Vulkan validation workload" ON)
+if(PMON_BUILD_PRESENTBENCH2)
+	add_subdirectory(tools/PresentBench2)
+endif()

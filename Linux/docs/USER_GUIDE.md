@@ -41,6 +41,27 @@ presentmon-0.1.0-beta.1/
 
 By default the layer path is **`<presentmon-exe-dir>/vklayer`**. Override with **`--layer-path`** if needed.
 
+### Compatibility with other Vulkan layers
+
+For the time being, use the PresentMon capture layer separately from other
+explicit Vulkan layers, including `VK_LAYER_KHRONOS_validation`. PresentMon
+configures Vulkan layer discovery for the process it launches; combining that
+environment with another explicit layer can make the other layer undiscoverable
+or otherwise interfere with layer loading. Do not treat simultaneous use as a
+supported validation configuration.
+
+This interaction needs further investigation. In particular, PresentMon should
+be evaluated for layer discovery, environment composition, ordering, and
+chaining with validation, overlay, capture, and vendor layers. Potential
+ameliorations may include composing rather than replacing layer search paths
+and explicitly controlling compatible layer ordering.
+
+Until that work is complete, this limitation may prevent PresentMon from being
+used in production scenarios that require another Vulkan layer. It also limits
+R&D and validation workflows that need PresentMon capture and Vulkan validation
+or instrumentation in the same process. Validate those paths separately and
+record that simultaneous layer interoperability was not tested.
+
 Run **`./install.sh`** to install to **`/opt/presentmon/`** (replaces any prior install) or stay **portable** and run **`./presentmon`** from the extract directory. The installer can optionally add **presentmon** to your **PATH** via a symlink at **`/usr/local/bin/presentmon`** (default: no), and optionally run telemetry permissions setup.
 
 ### Uninstall (/opt install only)

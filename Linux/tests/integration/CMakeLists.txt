@@ -12,6 +12,14 @@ target_compile_definitions(presentmon_linux_integration_tests PRIVATE
 
 add_dependencies(presentmon_linux_integration_tests presentmon pmon_vulkan_layer)
 
+if(TARGET presentbench2)
+  target_sources(presentmon_linux_integration_tests PRIVATE presentbench2_present_capture.cpp)
+  target_compile_definitions(presentmon_linux_integration_tests PRIVATE
+    PMON_PRESENTBENCH2_EXE="$<TARGET_FILE:presentbench2>"
+  )
+  add_dependencies(presentmon_linux_integration_tests presentbench2)
+endif()
+
 catch_discover_tests(presentmon_linux_integration_tests
-  PROPERTIES LABELS "integration" TIMEOUT 600
+  PROPERTIES LABELS "integration" TIMEOUT 600 RESOURCE_LOCK "gpu"
 )
