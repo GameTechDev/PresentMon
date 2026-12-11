@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: MIT
 #include <CppUnitTest.h>
 #include <Interprocess/source/MetricCapabilities.h>
+#include <Interprocess/source/metadata/EnumUnit.h>
+#include <Interprocess/source/metadata/MetricList.h>
+#include <Interprocess/source/metadata/UnitList.h>
 #include <PresentMonAPI2/PresentMonAPI.h>
+#include <string>
+#include <string_view>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -71,6 +76,60 @@ namespace MetricCapabilitiesTests
             const auto entry = base.Lookup(PM_METRIC_GPU_TEMPERATURE);
             Assert::IsTrue(entry.has_value());
             Assert::AreEqual((int)PM_METRIC_AVAILABILITY_NOT_SUPPORTED_BY_DEVICE, (int)entry->availability);
+        }
+    };
+
+    TEST_CLASS(FrameGenerationMultiplierMetadataTests)
+    {
+    public:
+        TEST_METHOD(ApiVersionIncludesMultiplierMetric)
+        {
+            Assert::AreEqual(3, (int)PM_API_VERSION_MAJOR);
+            Assert::AreEqual(6, (int)PM_API_VERSION_MINOR);
+        }
+
+        TEST_METHOD(MultiplierUnitRegisteredAsSelfBaseWithUnitScale)
+        {
+            bool found = false;
+#define X_MULT_UNIT_(unit, baseUnit, scale) \
+            if ((unit) == PM_UNIT_MULTIPLIER) { \
+                found = true; \
+                Assert::AreEqual((int)PM_UNIT_MULTIPLIER, (int)(baseUnit)); \
+                Assert::AreEqual(1.0, (double)(scale)); \
+            }
+            UNIT_LIST(X_MULT_UNIT_)
+#undef X_MULT_UNIT_
+            Assert::IsTrue(found);
+        }
+
+        TEST_METHOD(MultiplierUnitEnumKeyHasShortNameX)
+        {
+            bool found = false;
+#define X_MULT_KEY_(enum_frag, key_frag, name, short_name, description) \
+            if (std::string_view(#key_frag) == "MULTIPLIER") { \
+                found = true; \
+                Assert::IsTrue(std::string(short_name) == "X"); \
+            }
+            ENUM_KEY_LIST_UNIT(X_MULT_KEY_)
+#undef X_MULT_KEY_
+            Assert::IsTrue(found);
+        }
+
+        TEST_METHOD(MetricRegisteredAsDynamicDoubleIndependentMultiplier)
+        {
+            bool found = false;
+#define X_MFG_METRIC_(metric, metricType, unit, dataPolled, dataFrame, enumId, deviceType, ...) \
+            if ((metric) == PM_METRIC_FRAME_GENERATION_MULTIPLIER) { \
+                found = true; \
+                Assert::AreEqual((int)PM_METRIC_TYPE_DYNAMIC, (int)(metricType)); \
+                Assert::AreEqual((int)PM_UNIT_MULTIPLIER, (int)(unit)); \
+                Assert::AreEqual((int)PM_DATA_TYPE_DOUBLE, (int)(dataPolled)); \
+                Assert::AreEqual((int)PM_DATA_TYPE_DOUBLE, (int)(dataFrame)); \
+                Assert::AreEqual((int)PM_DEVICE_TYPE_INDEPENDENT, (int)(deviceType)); \
+            }
+            METRIC_LIST(X_MFG_METRIC_)
+#undef X_MFG_METRIC_
+            Assert::IsTrue(found);
         }
     };
 }

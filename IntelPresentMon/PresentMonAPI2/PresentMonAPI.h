@@ -11,7 +11,7 @@
 #include <stdint.h>
 
 #define PM_API_VERSION_MAJOR 3
-#define PM_API_VERSION_MINOR 5
+#define PM_API_VERSION_MINOR 6
 
 #define PM_MAX_PATH 260
 
@@ -147,6 +147,7 @@ extern "C" {
 		PM_METRIC_CPU_CORE_TEMPERATURE,
 		PM_METRIC_SIMULATION_FPS,
 		PM_METRIC_SIMULATION_FRAME_TIME,
+		PM_METRIC_FRAME_GENERATION_MULTIPLIER,
 		PM_METRIC_COUNT_, // sentry to mark end of metric list; not an actual query metric
 	} PM_METRIC;
 
@@ -211,6 +212,7 @@ extern "C" {
 		PM_UNIT_MEGABYTES,
 		PM_UNIT_GIGABYTES,
 		PM_UNIT_QPC,
+		PM_UNIT_MULTIPLIER,
 	} PM_UNIT;
 
 	typedef enum PM_STAT

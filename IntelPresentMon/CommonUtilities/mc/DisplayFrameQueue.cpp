@@ -379,6 +379,7 @@ namespace pmon::util::metrics
             ? chain.firstAppSimStartTime
             : qpc.GetSessionStartTimestamp();
         row.animation.hasResolvedSimStart = anchor.simStartTime != 0;
+        row.frameGenerationMultiplier = 1.0;
 
         if (animation.TryStartTimelineAtAnchor(anchor)) {
             row.animation.msAnimationTime = CalculateAnimationTime(
@@ -424,11 +425,20 @@ namespace pmon::util::metrics
             }
         }
 
+        size_t explicitGeneratedCount = 0;
+        for (const auto& pending : intervalRows) {
+            if (pending.row.isDisplayed && IsExplicitGeneratedFrameType_(pending.row.frameType)) {
+                ++explicitGeneratedCount;
+            }
+        }
+        const double intervalMultiplier = 1.0 + (double)explicitGeneratedCount;
+
         const auto contexts = animation.ResolveIntervalAndAdvanceAnchor(qpc, closingAnchor, animationRows);
         size_t animationIndex = 0;
         for (size_t i = 0; i < intervalRows.size(); ++i) {
             if (intervalRows[i].row.isDisplayed) {
                 intervalRows[i].row.animation = contexts[animationIndex++];
+                intervalRows[i].row.frameGenerationMultiplier = intervalMultiplier;
             }
             intervalRows[i].animationComplete = true;
         }
@@ -471,6 +481,7 @@ namespace pmon::util::metrics
         transitionInterval.push_back(std::move(transitionAppRow));
         const auto contexts = animation.ResolveIntervalAndAdvanceAnchor(qpc, anchor, transitionInterval);
         transitionInterval[0].animation = contexts[0];
+        transitionInterval[0].frameGenerationMultiplier = 1.0;
         const auto role = ComputeStateUpdateRole_(transitionInterval[0]);
         const bool displayTimingComplete = DisplayTimingComplete_(transitionInterval[0]);
         PendingRow pendingOrigin{
@@ -489,6 +500,13 @@ namespace pmon::util::metrics
     bool DisplayFrameQueue::IsAppAnchor_(FrameType frameType)
     {
         return frameType == FrameType::Application || frameType == FrameType::NotSet;
+    }
+
+    bool DisplayFrameQueue::IsExplicitGeneratedFrameType_(FrameType frameType)
+    {
+        return frameType == FrameType::Intel_XEFG
+            || frameType == FrameType::AMD_AFMF
+            || frameType == FrameType::AMD_FSR_FG;
     }
 
     bool DisplayFrameQueue::IsDisplayed_(const FrameData& present)

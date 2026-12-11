@@ -134,6 +134,7 @@ namespace pmon::util::metrics {
         double msBetweenDisplayChange = 0;
         uint64_t screenTimeQpc = 0;
         double msReadyTimeToDisplayLatency = MissingFrameMetricValue();
+        double frameGenerationMultiplier = MissingFrameMetricValue();
         bool isDroppedFrame = false;
         std::pair<uint32_t, uint32_t> displayId = {}; // {vidPnSourceId, layerIndex}
         uint64_t presentId = 0;
@@ -206,6 +207,7 @@ namespace pmon::util::metrics {
         bool isAppFrame = false;
         bool updateSwapChainAfterRow = true;
         FrameType frameType = FrameType::NotSet;
+        double frameGenerationMultiplier = MissingFrameMetricValue();
         AnimationDisplayContext animation;
     };
 }

@@ -116,6 +116,7 @@ namespace pmon::util::metrics
             const FrameData* ingestPreviousPresent,
             std::vector<ReadyDisplayRow>& ready);
         static bool IsAppAnchor_(FrameType frameType);
+        static bool IsExplicitGeneratedFrameType_(FrameType frameType);
         static bool IsDisplayed_(const FrameData& present);
         static bool PresentHasAppAnchor_(const FrameData& present);
         static ReadyDisplayRow MakeNotDisplayedRow_(FrameData present);

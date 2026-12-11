@@ -164,6 +164,10 @@ namespace pmon::util::metrics
             AnimationDisplayContext{},
             chainState);
 
+        // V1 has no interval analysis: displayed app frames are 1X, everything else is missing.
+        metrics.metrics.frameGenerationMultiplier =
+            (isDisplayedInstance && isAppFrame) ? 1.0 : MissingFrameMetricValue();
+
         ApplyStateDeltas(chainState, metrics.stateDeltas);
         results.push_back(std::move(metrics));
 
@@ -187,6 +191,8 @@ namespace pmon::util::metrics
             row.frameType,
             row.animation,
             chainState);
+
+        metrics.metrics.frameGenerationMultiplier = row.frameGenerationMultiplier;
 
         ApplyStateDeltas(chainState, metrics.stateDeltas);
         if (row.updateSwapChainAfterRow) {

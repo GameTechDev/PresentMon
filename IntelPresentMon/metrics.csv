@@ -112,4 +112,6 @@ PM_METRIC_PSO_COMPILE_TIME,,Ms PSO Compile Time,"Sum of PSO compile durations at
 PM_METRIC_PSO_COMPILE_BUSY_PERCENT,,PSO Compile Busy Percent,"Share of this frame period during which at least one PSO compile was active."
 PM_METRIC_SESSION_START_QPC,1,Session Start QPC,"QPC of the start of the ETW trace session, derived from the first received event timestamp."
 ,,,
+PM_METRIC_FRAME_GENERATION_MULTIPLIER,1,MFG,"Frame generation multiplier of the displayed application frame interval: 1 when frame generation is off, 2 with one generated frame, 3 with two, and so on."
+,,,
 PM_METRIC_COUNT_,1,Metric Count,"Sentinel value for enumeration/reflection only. Not an actual metric for use in queries."

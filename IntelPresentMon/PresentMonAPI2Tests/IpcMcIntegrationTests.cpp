@@ -813,6 +813,77 @@ namespace IpcMcIntegrationTests
                 L"Expected pid=0 dynamic poll to fail when frame metric is included");
         }
 
+        TEST_METHOD(FrameGenerationMultiplierBindsDynamicFullStats)
+        {
+            pmapi::Session session{ fixture_.GetCommonArgs().ctrlPipe };
+            auto intro = session.GetIntrospectionRoot();
+            Assert::IsTrue((bool)intro);
+
+            Assert::IsTrue(IsMetricAvailableForDevice_(*intro, PM_METRIC_FRAME_GENERATION_MULTIPLIER, ipc::kUniversalDeviceId),
+                L"Expected frame generation multiplier to be available on universal device");
+
+            const PM_STAT stats[] = {
+                PM_STAT_NEWEST_POINT,
+                PM_STAT_MID_POINT,
+                PM_STAT_AVG,
+                PM_STAT_MIN,
+                PM_STAT_MAX,
+                PM_STAT_PERCENTILE_01,
+                PM_STAT_PERCENTILE_05,
+                PM_STAT_PERCENTILE_10,
+                PM_STAT_PERCENTILE_90,
+                PM_STAT_PERCENTILE_95,
+                PM_STAT_PERCENTILE_99,
+            };
+
+            for (const auto stat : stats) {
+                std::vector<PM_QUERY_ELEMENT> elements{
+                    PM_QUERY_ELEMENT{
+                        .metric = PM_METRIC_FRAME_GENERATION_MULTIPLIER,
+                        .stat = stat,
+                        .deviceId = ipc::kUniversalDeviceId,
+                        .arrayIndex = 0,
+                        .dataOffset = 0,
+                        .dataSize = 0,
+                    },
+                };
+                Logger::WriteMessage(std::format("Registering dynamic MFG query with stat={}\n", (int)stat).c_str());
+                auto query = session.RegisterDynamicQuery(elements, 1000.0, 0.0);
+                Assert::IsTrue((bool)query, L"Expected dynamic MFG query registration to succeed");
+            }
+        }
+
+        TEST_METHOD(FrameGenerationMultiplierRejectedInFrameQuery)
+        {
+            pmapi::Session session{ fixture_.GetCommonArgs().ctrlPipe };
+            auto intro = session.GetIntrospectionRoot();
+            Assert::IsTrue((bool)intro);
+
+            std::vector<PM_QUERY_ELEMENT> elements{
+                PM_QUERY_ELEMENT{
+                    .metric = PM_METRIC_FRAME_GENERATION_MULTIPLIER,
+                    .stat = PM_STAT_NONE,
+                    .deviceId = ipc::kUniversalDeviceId,
+                    .arrayIndex = 0,
+                    .dataOffset = 0,
+                    .dataSize = 0,
+                },
+            };
+
+            bool gotExpectedException = false;
+            try {
+                session.RegisterFrameQuery(elements);
+            }
+            catch (const pmapi::ApiErrorException& e) {
+                gotExpectedException = e.GetCode() == PM_STATUS_QUERY_MALFORMED;
+                Logger::WriteMessage(std::format(
+                    "Frame query registration threw ApiErrorException; status={}\n", (int)e.GetCode()).c_str());
+            }
+
+            Assert::IsTrue(gotExpectedException,
+                L"Expected frame query registration to fail with PM_STATUS_QUERY_MALFORMED for dynamic-only MFG");
+        }
+
         TEST_METHOD(UniversalNonStaticMetricsMapToFrameMetrics)
         {
             pmapi::Session session{ fixture_.GetCommonArgs().ctrlPipe };

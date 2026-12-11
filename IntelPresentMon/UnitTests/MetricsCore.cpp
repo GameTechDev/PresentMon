@@ -1021,6 +1021,255 @@ TEST_CLASS(ComputeMetricsForPresentTests)
         }
     };
 
+    TEST_CLASS(FrameGenerationMultiplierIntervalTests)
+    {
+    public:
+        using DisplayEntry = std::pair<FrameType, uint64_t>;
+
+        // Each present carries exactly one display entry, so every row's screen time is
+        // known as soon as the following present arrives.
+        static FrameData SingleDisplayPresent(FrameType frameType, uint64_t screenTime)
+        {
+            const uint64_t presentStart = screenTime - 1'000;
+            return MakeFrame(PresentResult::Presented, presentStart, 100, presentStart + 100,
+                { { frameType, screenTime } });
+        }
+
+        static void AppendRows(
+            std::vector<FrameMetrics>& metrics,
+            QpcConverter& qpc,
+            UnifiedSwapChain& swapChain,
+            FrameData frame)
+        {
+            for (const auto& row : swapChain.ProcessPresent(qpc, std::move(frame))) {
+                metrics.push_back(row.computed.metrics);
+            }
+        }
+
+        static std::vector<FrameMetrics> RunDisplays(
+            QpcConverter& qpc,
+            UnifiedSwapChain& swapChain,
+            const std::vector<DisplayEntry>& displays)
+        {
+            std::vector<FrameMetrics> metrics;
+            AppendRows(metrics, qpc, swapChain, MakeFrame(PresentResult::Presented, 1, 1, 1, {}));
+            for (const auto& [frameType, screenTime] : displays) {
+                AppendRows(metrics, qpc, swapChain, SingleDisplayPresent(frameType, screenTime));
+            }
+            return metrics;
+        }
+
+        static const FrameMetrics* FindByScreenTime(const std::vector<FrameMetrics>& metrics, uint64_t screenTime)
+        {
+            for (const auto& row : metrics) {
+                if (row.screenTimeQpc == screenTime) {
+                    return &row;
+                }
+            }
+            return nullptr;
+        }
+
+        static const FrameMetrics* FindByPresentStart(const std::vector<FrameMetrics>& metrics, uint64_t presentStart)
+        {
+            for (const auto& row : metrics) {
+                if (row.presentStartQpc == presentStart) {
+                    return &row;
+                }
+            }
+            return nullptr;
+        }
+
+        static void AssertMultiplier(const std::vector<FrameMetrics>& metrics, uint64_t screenTime, double expected)
+        {
+            const auto* row = FindByScreenTime(metrics, screenTime);
+            Assert::IsNotNull(row);
+            Assert::AreEqual(expected, row->frameGenerationMultiplier, 0.0001);
+        }
+
+        TEST_METHOD(FrameGenerationOff_AppIntervals_AreOneX)
+        {
+            QpcConverter qpc(10'000'000, 0);
+            UnifiedSwapChain swapChain{};
+
+            auto metrics = RunDisplays(qpc, swapChain, {
+                { FrameType::Application, 10'000 },
+                { FrameType::Application, 11'000 },
+                { FrameType::Application, 12'000 },
+                { FrameType::Application, 13'000 },
+            });
+
+            AssertMultiplier(metrics, 10'000, 1.0);
+            AssertMultiplier(metrics, 11'000, 1.0);
+            AssertMultiplier(metrics, 12'000, 1.0);
+        }
+
+        TEST_METHOD(IntelXefg_TwoX_GeneratedAndClosingAppRowsShareMultiplier)
+        {
+            QpcConverter qpc(10'000'000, 0);
+            UnifiedSwapChain swapChain{};
+
+            auto metrics = RunDisplays(qpc, swapChain, {
+                { FrameType::Application, 10'000 },
+                { FrameType::Intel_XEFG, 11'000 },
+                { FrameType::Application, 12'000 },
+                { FrameType::Application, 13'000 },
+            });
+
+            // Origin app anchor is always 1.0.
+            AssertMultiplier(metrics, 10'000, 1.0);
+            // One generated frame plus the closing app anchor => 2X.
+            AssertMultiplier(metrics, 11'000, 2.0);
+            AssertMultiplier(metrics, 12'000, 2.0);
+        }
+
+        TEST_METHOD(IntelXefg_ThreeX_TwoGeneratedFrames)
+        {
+            QpcConverter qpc(10'000'000, 0);
+            UnifiedSwapChain swapChain{};
+
+            auto metrics = RunDisplays(qpc, swapChain, {
+                { FrameType::Application, 10'000 },
+                { FrameType::Intel_XEFG, 11'000 },
+                { FrameType::Intel_XEFG, 12'000 },
+                { FrameType::Application, 13'000 },
+                { FrameType::Application, 14'000 },
+            });
+
+            AssertMultiplier(metrics, 10'000, 1.0);
+            AssertMultiplier(metrics, 11'000, 3.0);
+            AssertMultiplier(metrics, 12'000, 3.0);
+            AssertMultiplier(metrics, 13'000, 3.0);
+        }
+
+        TEST_METHOD(IntelXefg_FourX_ThreeGeneratedFrames)
+        {
+            QpcConverter qpc(10'000'000, 0);
+            UnifiedSwapChain swapChain{};
+
+            auto metrics = RunDisplays(qpc, swapChain, {
+                { FrameType::Application, 10'000 },
+                { FrameType::Intel_XEFG, 11'000 },
+                { FrameType::Intel_XEFG, 12'000 },
+                { FrameType::Intel_XEFG, 13'000 },
+                { FrameType::Application, 14'000 },
+                { FrameType::Application, 15'000 },
+            });
+
+            AssertMultiplier(metrics, 10'000, 1.0);
+            AssertMultiplier(metrics, 11'000, 4.0);
+            AssertMultiplier(metrics, 12'000, 4.0);
+            AssertMultiplier(metrics, 13'000, 4.0);
+            AssertMultiplier(metrics, 14'000, 4.0);
+        }
+
+        TEST_METHOD(AmdAfmf_ThreeX_CountsAfmfGeneratedFrames)
+        {
+            QpcConverter qpc(10'000'000, 0);
+            UnifiedSwapChain swapChain{};
+
+            auto metrics = RunDisplays(qpc, swapChain, {
+                { FrameType::Application, 10'000 },
+                { FrameType::AMD_AFMF, 11'000 },
+                { FrameType::AMD_AFMF, 12'000 },
+                { FrameType::Application, 13'000 },
+                { FrameType::Application, 14'000 },
+            });
+
+            AssertMultiplier(metrics, 10'000, 1.0);
+            AssertMultiplier(metrics, 11'000, 3.0);
+            AssertMultiplier(metrics, 12'000, 3.0);
+            AssertMultiplier(metrics, 13'000, 3.0);
+        }
+
+        TEST_METHOD(AmdFsrFg_TwoX_CountsFsrFgGeneratedFrames)
+        {
+            QpcConverter qpc(10'000'000, 0);
+            UnifiedSwapChain swapChain{};
+
+            auto metrics = RunDisplays(qpc, swapChain, {
+                { FrameType::Application, 10'000 },
+                { FrameType::AMD_FSR_FG, 11'000 },
+                { FrameType::Application, 12'000 },
+                { FrameType::Application, 13'000 },
+            });
+
+            AssertMultiplier(metrics, 10'000, 1.0);
+            AssertMultiplier(metrics, 11'000, 2.0);
+            AssertMultiplier(metrics, 12'000, 2.0);
+        }
+
+        TEST_METHOD(DynamicTransition_TwoXThenThreeXThenOneX_MultiplierFollowsEachInterval)
+        {
+            QpcConverter qpc(10'000'000, 0);
+            UnifiedSwapChain swapChain{};
+
+            auto metrics = RunDisplays(qpc, swapChain, {
+                { FrameType::Application, 10'000 },
+                { FrameType::Intel_XEFG, 11'000 },
+                { FrameType::Application, 12'000 },
+                { FrameType::Intel_XEFG, 13'000 },
+                { FrameType::Intel_XEFG, 14'000 },
+                { FrameType::Application, 15'000 },
+                { FrameType::Application, 16'000 },
+                { FrameType::Application, 17'000 },
+            });
+
+            AssertMultiplier(metrics, 10'000, 1.0);
+            // 2X interval: one generated frame + closing app.
+            AssertMultiplier(metrics, 11'000, 2.0);
+            AssertMultiplier(metrics, 12'000, 2.0);
+            // 3X interval: two generated frames + closing app.
+            AssertMultiplier(metrics, 13'000, 3.0);
+            AssertMultiplier(metrics, 14'000, 3.0);
+            AssertMultiplier(metrics, 15'000, 3.0);
+            // Back to 1X: no generated frames in the interval.
+            AssertMultiplier(metrics, 16'000, 1.0);
+        }
+
+        TEST_METHOD(DroppedGeneratedFrame_IsExcludedFromIntervalMultiplier)
+        {
+            QpcConverter qpc(10'000'000, 0);
+            UnifiedSwapChain swapChain{};
+
+            std::vector<FrameMetrics> metrics;
+            AppendRows(metrics, qpc, swapChain, MakeFrame(PresentResult::Presented, 1, 1, 1, {}));
+            AppendRows(metrics, qpc, swapChain, SingleDisplayPresent(FrameType::Application, 10'000));
+            AppendRows(metrics, qpc, swapChain, SingleDisplayPresent(FrameType::Intel_XEFG, 11'000));
+            // Generated instance that was never displayed (discarded present).
+            AppendRows(metrics, qpc, swapChain, MakeFrame(PresentResult::Discarded, 11'600, 100, 11'700,
+                { { FrameType::Intel_XEFG, 12'000 } }));
+            AppendRows(metrics, qpc, swapChain, SingleDisplayPresent(FrameType::Application, 13'000));
+            AppendRows(metrics, qpc, swapChain, SingleDisplayPresent(FrameType::Application, 14'000));
+
+            // Only the displayed generated frame counts: 2X, not 3X.
+            AssertMultiplier(metrics, 11'000, 2.0);
+            AssertMultiplier(metrics, 13'000, 2.0);
+
+            const auto* dropped = FindByPresentStart(metrics, 11'600);
+            Assert::IsNotNull(dropped);
+            Assert::IsFalse(HasMetricValue(dropped->frameGenerationMultiplier));
+        }
+
+        TEST_METHOD(RepeatedAndUnspecified_AreNotCountedAsGeneratedFrames)
+        {
+            QpcConverter qpc(10'000'000, 0);
+            UnifiedSwapChain swapChain{};
+
+            auto metrics = RunDisplays(qpc, swapChain, {
+                { FrameType::Application, 10'000 },
+                { FrameType::Repeated, 11'000 },
+                { FrameType::Unspecified, 12'000 },
+                { FrameType::Application, 13'000 },
+                { FrameType::Application, 14'000 },
+            });
+
+            AssertMultiplier(metrics, 10'000, 1.0);
+            AssertMultiplier(metrics, 11'000, 1.0);
+            AssertMultiplier(metrics, 12'000, 1.0);
+            AssertMultiplier(metrics, 13'000, 1.0);
+        }
+    };
+
     TEST_CLASS(DisplayedDroppedDisplayedSequenceTests)
     {
     public:

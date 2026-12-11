@@ -23,7 +23,7 @@
 		X_(UNIT, KILOHERTZ, "Kilohertz", "kHz", "Frequency in thousands of cycles per second") \
 		X_(UNIT, MEGAHERTZ, "Megahertz", "MHz", "Frequency in millions of cycles per second") \
 		X_(UNIT, GIGAHERTZ, "Gigahertz", "GHz", "Frequency in billions of cycles per second") \
-		X_(UNIT, CELSIUS, "Degrees Celsius", (const char*)u8"°C", "Temperature in degrees Celsius") \
+		X_(UNIT, CELSIUS, "Degrees Celsius", (const char*)u8"ï¿½C", "Temperature in degrees Celsius") \
 		X_(UNIT, RPM, "Revolutions per Minute", "RPM", "Angular speed in revolutions per minute") \
 		X_(UNIT, BITS_PER_SECOND, "Bits per Second", "bps", "Bandwidth / data throughput in bits per second") \
 		X_(UNIT, KILOBITS_PER_SECOND, "Kilobits per Second", "kbps", "Bandwidth / data throughput in kilobits per second") \
@@ -33,4 +33,5 @@
 		X_(UNIT, KILOBYTES, "Kilobytes", "kB", "Data volume in kilobytes") \
 		X_(UNIT, MEGABYTES, "Megabytes", "MB", "Data volume in megabytes") \
 		X_(UNIT, GIGABYTES, "Gigabytes", "GB", "Data volume in gigabytes") \
-		X_(UNIT, QPC, "High-performance timestamp", "qpc", "Timestamp obtained via QueryPerformanceCounter (or compatible)")
+		X_(UNIT, QPC, "High-performance timestamp", "qpc", "Timestamp obtained via QueryPerformanceCounter (or compatible)") \
+		X_(UNIT, MULTIPLIER, "Multiplier", "X", "Dimensionless multiplier relative to a base rate, such as frame generation multiplier")
