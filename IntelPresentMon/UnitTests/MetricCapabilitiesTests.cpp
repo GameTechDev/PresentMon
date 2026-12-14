@@ -5,6 +5,7 @@
 #include <Interprocess/source/metadata/EnumUnit.h>
 #include <Interprocess/source/metadata/MetricList.h>
 #include <Interprocess/source/metadata/UnitList.h>
+#include <Core/source/pmon/metric/MetricFetcher.h>
 #include <PresentMonAPI2/PresentMonAPI.h>
 #include <string>
 #include <string_view>
@@ -130,6 +131,23 @@ namespace MetricCapabilitiesTests
             METRIC_LIST(X_MFG_METRIC_)
 #undef X_MFG_METRIC_
             Assert::IsTrue(found);
+        }
+    };
+
+    TEST_CLASS(FrameGenerationMultiplierFormatTests)
+    {
+    public:
+        TEST_METHOD(WholeIntegerFormatsExactMultipliers)
+        {
+            Assert::AreEqual(std::wstring(L"1"), p2c::pmon::met::FormatWholeIntegerValue(1.0f));
+            Assert::AreEqual(std::wstring(L"2"), p2c::pmon::met::FormatWholeIntegerValue(2.0f));
+            Assert::AreEqual(std::wstring(L"4"), p2c::pmon::met::FormatWholeIntegerValue(4.0f));
+        }
+
+        TEST_METHOD(WholeIntegerRoundsFractionalMultipliers)
+        {
+            Assert::AreEqual(std::wstring(L"3"), p2c::pmon::met::FormatWholeIntegerValue(2.6f));
+            Assert::AreEqual(std::wstring(L"3"), p2c::pmon::met::FormatWholeIntegerValue(2.5f));
         }
     };
 }

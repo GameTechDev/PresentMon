@@ -273,7 +273,7 @@ namespace p2c::gfx::lay
 						const auto v = *vopt;
 						const auto digitsBeforeDecimal = std::max(int(log10(std::abs(v))), 0);
 						const int maxFractionalDigits = 2;
-						auto text = std::format(L"{:.{}f}", v, std::max(maxFractionalDigits - digitsBeforeDecimal, 0));
+						auto text = packs[i]->wholeIntegerReadout ? std::format(L"{:.0f}", std::round(v)) : std::format(L"{:.{}f}", v, std::max(maxFractionalDigits - digitsBeforeDecimal, 0));
 						readout.SetText(std::move(text));
 					}
 					previousValue = vopt;

@@ -42,6 +42,7 @@ namespace p2c::pmon
             std::wstring fullName;
             std::wstring unitLabel;
             bool isNonNumeric = true;
+            bool isWholeInteger = false;
         };
         struct MetricLabelOptions
         {
@@ -102,6 +103,7 @@ namespace p2c::pmon
             }
             const auto dataType = metric.GetDataTypeInfo().GetPolledType();
             info.isNonNumeric = dataType == PM_DATA_TYPE_ENUM || dataType == PM_DATA_TYPE_STRING;
+            info.isWholeInteger = metric.GetUnit() == PM_UNIT_MULTIPLIER;
             return info;
         }
         BuildResult Build(uint32_t pid, double winSizeMs, double metricOffsetMs, std::span<const kern::QualifiedMetric> qmets)

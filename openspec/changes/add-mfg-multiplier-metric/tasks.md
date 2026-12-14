@@ -12,15 +12,15 @@
 
 ## 3. Middleware Dynamic Query and Exclusion Verification
 
-- [ ] 3.1 Verify `PresentMonMiddleware` binds `PM_METRIC_FRAME_GENERATION_MULTIPLIER` cleanly in `DynamicQuery` across `FULL_STATS` and rejects it in `PM_FRAME_QUERY` (`QueryValidation.cpp`), and confirm it is absent from `IntelPresentMon/Core/source/pmon/RawFrameDataMetricList.h`; add integration tests in `IntelPresentMon/PresentMonAPI2Tests/IpcMcIntegrationTests.cpp` validating dynamic polling (1X, 2X, 4X, transition, `NEWEST_POINT`/`MID_POINT` without `0X` flicker, `AVG`/`MIN`/`MAX`/percentiles) and frame-event query rejection (`PM_STATUS_QUERY_MALFORMED`), and verify the targeted tests pass.
+- [x] 3.1 Verify `PresentMonMiddleware` binds `PM_METRIC_FRAME_GENERATION_MULTIPLIER` cleanly in `DynamicQuery` across `FULL_STATS` and rejects it in `PM_FRAME_QUERY` (`QueryValidation.cpp`), and confirm it is absent from `IntelPresentMon/Core/source/pmon/RawFrameDataMetricList.h`; add integration tests in `IntelPresentMon/PresentMonAPI2Tests/IpcMcIntegrationTests.cpp` validating dynamic polling (1X, 2X, 4X, transition, `NEWEST_POINT`/`MID_POINT` without `0X` flicker, `AVG`/`MIN`/`MAX`/percentiles) and frame-event query rejection (`PM_STATUS_QUERY_MALFORMED`), and verify the targeted tests pass.
 
 ## 4. Capture Application Overlay Whole-Integer Formatting
 
-- [ ] 4.1 Update `IntelPresentMon/Core/source/pmon/metric/DynamicPollingFetcher.h` and `DynamicPollingFetcher.cpp` so metrics with unit `PM_UNIT_MULTIPLIER` format `ReadStringValue()` rounded to whole integers (`std::round`, zero fractional digits) while keeping `ReadValue()` numeric for graph series, and propagate the integer-rounding hint through `MetricFetcherFactory::MetricInfo`, `Overlay.cpp`, and `GraphElement.h`/`.cpp` so graph legend readouts also display whole integers; add unit tests verifying whole-integer formatting (`1.0` -> `"1"`, `2.0` -> `"2"`, `2.6` -> `"3"`, `4.0` -> `"4"`) and confirm `Core` builds and tests pass.
+- [x] 4.1 Update `IntelPresentMon/Core/source/pmon/metric/DynamicPollingFetcher.h` and `DynamicPollingFetcher.cpp` so metrics with unit `PM_UNIT_MULTIPLIER` format `ReadStringValue()` rounded to whole integers (`std::round`, zero fractional digits) while keeping `ReadValue()` numeric for graph series, and propagate the integer-rounding hint through `MetricFetcherFactory::MetricInfo`, `Overlay.cpp`, and `GraphElement.h`/`.cpp` so graph legend readouts also display whole integers; add unit tests verifying whole-integer formatting (`1.0` -> `"1"`, `2.0` -> `"2"`, `2.6` -> `"3"`, `4.0` -> `"4"`) and confirm `Core` builds and tests pass.
 
 ## 5. End-to-End Build and Regression Verification
 
-- [ ] 5.1 Build all affected targets (`CommonUtilities`, `Interprocess`, `PresentMonAPI2`, `PresentMonMiddleware`, `PresentMonService`, `Core`, `UnitTests`, `PresentMonAPI2Tests`) and verify zero build errors.
+- [x] 5.1 Build all affected targets (`CommonUtilities`, `Interprocess`, `PresentMonAPI2`, `PresentMonMiddleware`, `PresentMonService`, `Core`, `UnitTests`, `PresentMonAPI2Tests`) and verify zero build errors.
 - [ ] 5.2 Run the `UnitTests` and deterministic `PresentMonAPI2Tests` test suites (using isolated non-production pipe/shm/ETW names for any service-launching tests) and verify all new and existing tests pass.
 
 ## Workflow follow-up

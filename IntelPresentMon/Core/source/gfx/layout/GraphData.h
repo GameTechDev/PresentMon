@@ -122,5 +122,6 @@ namespace p2c::gfx::lay
 		std::wstring label;
 		std::wstring units;
 		bool dataUnavailable = false;
+		bool wholeIntegerReadout = false;
 	};
 }

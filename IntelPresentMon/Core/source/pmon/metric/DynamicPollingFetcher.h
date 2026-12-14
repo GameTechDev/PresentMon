@@ -24,6 +24,7 @@ namespace p2c::pmon::met
         std::shared_ptr<DynamicQuery> pQuery_;
         uint32_t offset_ = std::numeric_limits<uint32_t>::max();
         float scale_ = 1.f;
+        bool wholeIntegerText_ = false;
     };
 
     template<typename T>
@@ -61,6 +62,12 @@ namespace p2c::pmon::met
         std::wstring ReadStringValue() override
         {
             if constexpr (std::integral<T> || std::floating_point<T>) {
+                if (wholeIntegerText_) {
+                    if (const auto val = ReadValue()) {
+                        return FormatWholeIntegerValue(*val);
+                    }
+                    return L"NA";
+                }
                 return MetricFetcher::ReadStringValue();
             }
             else if constexpr (std::same_as<T, const char*>) {

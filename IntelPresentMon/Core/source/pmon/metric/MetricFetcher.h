@@ -6,6 +6,9 @@
 
 namespace p2c::pmon::met
 {
+    // rounds to nearest integer, half away from zero
+    std::wstring FormatWholeIntegerValue(float value);
+
     class MetricFetcher
     {
     public:

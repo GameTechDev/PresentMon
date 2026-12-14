@@ -1,10 +1,16 @@
 // Copyright (C) 2022 Intel Corporation
 // SPDX-License-Identifier: MIT
 #include "MetricFetcher.h"
+#include <cmath>
 #include <format>
 
 namespace p2c::pmon::met
 {
+    std::wstring FormatWholeIntegerValue(float value)
+    {
+        return std::format(L"{:.0f}", std::round(value));
+    }
+
     MetricFetcher::~MetricFetcher() = default;
     std::wstring MetricFetcher::ReadStringValue()
     {

@@ -22,6 +22,7 @@ namespace p2c::pmon::met
             scale_ = (float)introRoot.FindUnit(metric.GetUnit())
                 .MakeConversionFactor(metric.GetPreferredUnitHint());
         }
+        wholeIntegerText_ = metric.GetUnit() == PM_UNIT_MULTIPLIER;
     }
 
     TypedDynamicPollingFetcher<PM_ENUM>::TypedDynamicPollingFetcher(const PM_QUERY_ELEMENT& qel, const pmapi::intro::Root& introRoot,

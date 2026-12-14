@@ -63,6 +63,7 @@ namespace p2c::kern
                                     .label = std::move(metInfo.fullName),
                                     .units = std::move(metInfo.unitLabel),
                                     .dataUnavailable = gms.dataUnavailable,
+                                    .wholeIntegerReadout = metInfo.isWholeInteger,
                                 });
                             }) | rn::to<std::vector>();
                         pRoot->AddChild(GraphElement::Make(
