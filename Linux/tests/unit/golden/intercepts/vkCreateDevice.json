@@ -1,0 +1,9 @@
+{
+  "core_required": true,
+  "hooks": [
+    "MutateDeviceCreateInfo",
+    "LifecycleDeviceCreated"
+  ],
+  "name": "vkCreateDevice",
+  "scope": "instance"
+}

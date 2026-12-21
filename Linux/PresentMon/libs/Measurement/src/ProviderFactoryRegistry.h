@@ -10,6 +10,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace pmon::lin::msr {
@@ -25,10 +26,16 @@ using DerivedStreamProviderFactory = std::function<std::unique_ptr<IStreamProvid
 
 struct ProviderFactoryRegistration
 {
+	/// Primary or derived provider.
 	ProviderRegistrationKind kind = ProviderRegistrationKind::Primary;
+	/// Higher runs first in the sorted registration order.
 	int priority = 0;
+	/// Factory for a primary provider (null for a derived one).
 	PrimaryStreamProviderFactory primaryFactory;
+	/// Factory for a derived provider (null for a primary one).
 	DerivedStreamProviderFactory derivedFactory;
+	/// Injected framework modules (PMON_MODULES tokens) the provider needs in the child; empty when it needs none.
+	std::vector<std::string> injectedModules{};
 };
 
 class ProviderFactoryRegistry
@@ -42,6 +49,8 @@ private:
 	std::vector<ProviderFactoryRegistration> registrations_;
 };
 
-void RegisterPrimaryStreamProvider(int priority, PrimaryStreamProviderFactory factory);
+/// Registers a primary provider; `injectedModules` are the PMON_MODULES tokens it needs (see RequiredInjectedModules).
+void RegisterPrimaryStreamProvider(int priority, PrimaryStreamProviderFactory factory,
+								   std::vector<std::string> injectedModules = {});
 void RegisterDerivedStreamProvider(int priority, DerivedStreamProviderFactory factory);
 } // namespace pmon::lin::msr

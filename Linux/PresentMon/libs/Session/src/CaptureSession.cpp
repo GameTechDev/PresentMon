@@ -10,24 +10,23 @@
 #include "SteamProcess.h"
 #include "TimedCaptureController.h"
 #include "WorkloadAutokill.h"
+#include "SessionIpcListener.h"
 
 #include <CommonUtilities/MonotonicClock.h>
 
-#include <signal.h>
 #include <spdlog/spdlog.h>
 #include <sys/types.h>
-#include <sys/wait.h>
 
 #include <chrono>
+#include <format>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace util = pmon::lin::util;
 
 namespace pmon::lin::ses {
-namespace vkp = pmon::lin::vkp;
-
 namespace {
 struct DirectSessionOutcome_
 {
@@ -74,10 +73,10 @@ void cap::ArmCaptureEpisode(bool& workloadCaptureActive, const std::span<ICaptur
 }
 
 CaptureSession::CaptureSession(CaptureSessionConfig config, SessionLoadout loadoutPlan,
-							   std::unique_ptr<vkp::VulkanCaptureHost> captureHost)
+							   std::unique_ptr<SessionIpcListener> sessionIpcListener)
 	: config_(std::move(config))
 	, loadoutPlan_(std::move(loadoutPlan))
-	, captureHost_(std::move(captureHost))
+	, sessionIpcListener_(std::move(sessionIpcListener))
 	, captureControllers_(CreateCaptureControllers_(config_))
 {
 	captureControllerPtrs_.reserve(captureControllers_.size());
@@ -110,10 +109,7 @@ bool CaptureSession::IsShutdownPending_() const { return control_.IsShutdownPend
 CaptureSessionWorkload& CaptureSession::EnsureActiveWorkload_()
 {
 	if (!activeWorkload_) {
-		activeWorkload_ = std::make_unique<CaptureSessionWorkload>(*captureHost_, loadoutPlan_, config_, control_);
-		if (config_.runOptions.supervisorPresenterBlocklist) {
-			activeWorkload_->EnablePresentBasedWorkloadLockWithBlocklist();
-		}
+		activeWorkload_ = std::make_unique<CaptureSessionWorkload>(*sessionIpcListener_, loadoutPlan_, config_, control_);
 	}
 	return *activeWorkload_;
 }
@@ -189,7 +185,7 @@ void CaptureSession::RunCaptureLoop_(const pid_t supervisorPid)
 			}
 
 			for (;;) {
-				// Host lock or #workload_pid stream once coordinator/subscriptions exist.
+				// Recorder lock or #workload_pid stream once coordinator/subscriptions exist.
 				if (workload.PresentingWorkloadPid()) {
 					break;
 				}
@@ -315,20 +311,12 @@ void CaptureSession::RunCaptureLoop_(const pid_t supervisorPid)
 		break;
 	}
 
-	if (!multi) {
-		cap::TerminateSupervisorIfRunning(supervisorPid);
-	}
+	// The episode's control waiter may already have reaped the supervisor even when supervisorRunning is still
+	// set (shutdown latched as the episode returned), so only signal it while it is still our unreaped child.
+	(void)cap::TerminateSupervisorIfRunning(supervisorPid);
 
-	// --- Session shutdown: multi stops supervisor (and optional Steam client); direct may validate below ---
+	// --- Session shutdown: multi stops the optional Steam client; direct may validate below ---
 	if (multi) {
-		if (supervisorRunning) {
-			spdlog::info("capture session: stopping supervisor pid={}", supervisorPid);
-			kill(supervisorPid, SIGTERM);
-			int status = 0;
-			waitpid(supervisorPid, &status, 0);
-		} else {
-			(void)waitpid(supervisorPid, nullptr, 0);
-		}
 		if (config_.runOptions.supervisorSpawnSteamClient) {
 			EnsureSteamClientStopped();
 		}
@@ -341,7 +329,18 @@ void CaptureSession::RunCaptureLoop_(const pid_t supervisorPid)
 	if (!config_.IsToggleMode()) {
 		SessionResult frameProbe{};
 		frameProbe.captureFrameCount = directOutcome.frameCount;
-		ThrowIfCaptureProducedNoFrames(frameProbe);
+		const ipc::RecorderReactorSnapshot reactor = sessionIpcListener_->ReactorSnapshot();
+		const msr::present::FrameChannelStats frame = sessionIpcListener_->Frame().Stats();
+		std::string cause = "no graphics runtime connected (is the Vulkan layer loaded?)";
+		if (reactor.rejectedBuild > 0 || reactor.rejectedProtocol > 0) {
+			cause = std::format("the recorder rejected {} graphics runtime connection(s) from another build (see the "
+								"ipc.hello.rejected log); reinstall the injection runtime next to this presentmon",
+								reactor.rejectedBuild + reactor.rejectedProtocol);
+		} else if (frame.connections > 0) {
+			cause = std::format("{} graphics runtime(s) connected and reported {} present(s); none was ingested",
+								frame.connections, frame.presentsReceived);
+		}
+		ThrowIfCaptureProducedNoFrames(frameProbe, cause);
 		if (directOutcome.supervisorExitCode && *directOutcome.supervisorExitCode != 0) {
 			const bool timedCapture =
 				static_cast<bool>(config_.runOptions.durationSeconds || config_.runOptions.stopSeconds);

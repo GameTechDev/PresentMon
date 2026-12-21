@@ -27,7 +27,7 @@ using RaplUnixGroupMembership = std::function<bool(const std::string& groupName)
 	RaplPathReadable isReadable = DefaultRaplEnergyPathReadable,
 	RaplUnixGroupMembership hasUnixGroup = pmon::lin::util::ProcessHasUnixGroup);
 
-/// User-facing hint when RAPL is unavailable on this host (group membership, permissions).
+/// User-facing hint when RAPL is unavailable on this recorder (group membership, permissions).
 [[nodiscard]] std::optional<std::string> IntelRaplPermissionHintForProcess();
 
 /// Logs `IntelRaplPermissionHintForProcess()` at most once per process (discovery-time permission guidance).

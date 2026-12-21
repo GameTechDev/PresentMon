@@ -203,9 +203,6 @@ void ControlServer::StdioThread_()
 			break;
 		}
 		if (n == 0) {
-			if (!stop_ && disconnectHandler_) {
-				disconnectHandler_();
-			}
 			break;
 		}
 		pending.append(buf.data(), (size_t)n);
@@ -228,6 +225,10 @@ void ControlServer::StdioThread_()
 				break;
 			}
 		}
+	}
+	// Leaving the loop without a stop request means the control pipe ended or failed.
+	if (!stop_ && disconnectHandler_) {
+		disconnectHandler_();
 	}
 }
 } // namespace pmon::lin::pb2

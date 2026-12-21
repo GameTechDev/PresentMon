@@ -118,37 +118,61 @@ void AppendCatalogCell_(std::ostringstream& oss, const agg::FrameRecord& frame, 
 }
 } // namespace
 
-std::string FormatFrameCsv(const CaptureSegmentFramePackage& framePackage)
+namespace {
+/// Columns and rows that FormatFrameCsv writes. Columns are empty when no CSV is written.
+struct FrameCsvPlan_
 {
+	std::vector<PlannedColumn_> columns;
+	std::vector<const agg::FrameRecord*> rows;
+};
+
+[[nodiscard]] FrameCsvPlan_ PlanFrameCsv_(const CaptureSegmentFramePackage& framePackage)
+{
+	FrameCsvPlan_ plan{};
 	if (!framePackage.errorMessage.empty()) {
-		return {};
+		return plan;
 	}
 	if (framePackage.frameExportCatalog.empty()) {
-		return {};
+		return plan;
 	}
 
-	std::vector<PlannedColumn_> columns;
-	BuildPlannedColumns_(framePackage, columns);
-	if (columns.empty()) {
-		return {};
+	BuildPlannedColumns_(framePackage, plan.columns);
+	if (plan.columns.empty()) {
+		return plan;
 	}
 
 	// Resolve before prune: by default, a first present has no interval and its whole row is dropped.
-	const std::optional<msr::StreamId> betweenPresentsStreamId = PresentedFrameTimeStreamId_(columns);
-	std::vector<const agg::FrameRecord*> retainedFrames;
-	retainedFrames.reserve(framePackage.frameRecords.size());
+	const std::optional<msr::StreamId> betweenPresentsStreamId = PresentedFrameTimeStreamId_(plan.columns);
+	plan.rows.reserve(framePackage.frameRecords.size());
 	for (const agg::FrameRecord& frame : framePackage.frameRecords) {
 		if (!framePackage.keepFirstFrame && betweenPresentsStreamId &&
 			!FrameHasStreamSample_(frame, *betweenPresentsStreamId)) {
 			continue;
 		}
-		retainedFrames.push_back(&frame);
+		plan.rows.push_back(&frame);
 	}
 
-	PruneUnsampledColumns_(columns, retainedFrames, framePackage.allFrameCsvColumns);
-	if (columns.empty()) {
+	PruneUnsampledColumns_(plan.columns, plan.rows, framePackage.allFrameCsvColumns);
+	if (plan.columns.empty()) {
+		plan.rows.clear();
+	}
+	return plan;
+}
+} // namespace
+
+std::size_t CountFrameCsvRows(const CaptureSegmentFramePackage& framePackage)
+{
+	return PlanFrameCsv_(framePackage).rows.size();
+}
+
+std::string FormatFrameCsv(const CaptureSegmentFramePackage& framePackage)
+{
+	const FrameCsvPlan_ plan = PlanFrameCsv_(framePackage);
+	if (plan.columns.empty()) {
 		return {};
 	}
+	const std::vector<PlannedColumn_>& columns = plan.columns;
+	const std::vector<const agg::FrameRecord*>& retainedFrames = plan.rows;
 
 	std::ostringstream oss;
 	for (std::size_t i = 0; i < columns.size(); ++i) {
@@ -183,7 +207,7 @@ void WriteFrameCsv(const CaptureSegmentFramePackage& framePackage, const FrameCs
 		return;
 	}
 	if (options.outputPath) {
-		spdlog::info("writing frames CSV ({} rows) to '{}'", framePackage.frameRecords.size(),
+		spdlog::info("writing frames CSV ({} rows) to '{}'", CountFrameCsvRows(framePackage),
 					 PathForLogMessage(*options.outputPath));
 		std::ofstream file(*options.outputPath);
 		file << text;

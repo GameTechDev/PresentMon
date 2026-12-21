@@ -6,8 +6,6 @@
 #include <spdlog/spdlog.h>
 
 namespace pmon::lin::pcom {
-void ResetPollSourceReadState(PollSourceReadState& state) noexcept { state = {}; }
-
 void NotePollSourceReadSuccess(PollSourceReadState& state) noexcept
 {
 	state.everSucceeded = true;

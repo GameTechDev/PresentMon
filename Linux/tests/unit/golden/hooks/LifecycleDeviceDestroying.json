@@ -1,0 +1,8 @@
+{
+  "hook": "LifecycleDeviceDestroying",
+  "subscribers": [
+    "housekeeping",
+    "overlay",
+    "inspection"
+  ]
+}

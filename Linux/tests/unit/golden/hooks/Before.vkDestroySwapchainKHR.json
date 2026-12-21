@@ -1,0 +1,6 @@
+{
+  "hook": "Before:vkDestroySwapchainKHR",
+  "subscribers": [
+    "present"
+  ]
+}

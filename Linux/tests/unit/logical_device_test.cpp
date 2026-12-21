@@ -24,7 +24,7 @@ TEST_CASE("ReadPciDeviceDisplayName prefers lspci over sysfs device id token", "
 {
 	const std::string name = msr::ReadPciDeviceDisplayName("0000:67:00.0");
 	if (access("/sys/bus/pci/devices/0000:67:00.0/device", F_OK) != 0) {
-		SKIP("PCI device 0000:67:00.0 not present on this host");
+		SKIP("PCI device 0000:67:00.0 not present on this recorder");
 	}
 	REQUIRE_FALSE(name.empty());
 	REQUIRE(name != "0x56a1");

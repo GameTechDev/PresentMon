@@ -61,6 +61,10 @@ public:
 	/// Requests cooperative quit and wakes WaitForFrame / waiters.
 	void RequestQuit();
 
+	/// Requests quit from a signal handler. Async-signal-safe: sets the atomic flag and writes one byte to the quit
+	/// pipe, without taking the mutex or notifying the condition variable; waiters wake on their own timeouts.
+	void RequestQuitFromSignal() noexcept;
+
 	/// True after RequestQuit.
 	[[nodiscard]] bool QuitRequested() const;
 

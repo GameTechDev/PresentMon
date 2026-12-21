@@ -34,6 +34,9 @@ VkCompositeAlphaFlagBitsKHR SelectCompositeAlpha(VkCompositeAlphaFlagsKHR suppor
 }
 
 namespace {
+/// Fixed seed so the cube layout is the same on every run of a given configuration.
+constexpr uint32_t kCubePlacementSeed = 0x5EEDu;
+
 void VkCheck(VkResult result, const char* what)
 {
 	if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
@@ -106,61 +109,45 @@ public:
 		VkCheck(acq, "vkAcquireNextImageKHR");
 		pendingImageIndex_ = imageIndex;
 
-		VkCheck(vkResetCommandBuffer(slot.cmd, 0), "vkResetCommandBuffer");
-		VkCommandBufferBeginInfo bi{};
-		bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-		VkCheck(vkBeginCommandBuffer(slot.cmd, &bi), "vkBeginCommandBuffer");
 		UpdateUniforms_(info, slot);
 
-		std::array<VkClearValue, 2> clears{};
-		clears[0].color.float32[0] = kClearR;
-		clears[0].color.float32[1] = kClearG;
-		clears[0].color.float32[2] = kClearB;
-		clears[0].color.float32[3] = 1.f;
-		clears[1].depthStencil.depth = 1.f;
-		for (uint32_t i = 0; i < info.clears; ++i) {
-			VkRenderPassBeginInfo rpbi{};
-			rpbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-			rpbi.renderPass = renderPass_;
-			rpbi.framebuffer = framebuffers_[slotIndex_ * images_.size() + imageIndex];
-			rpbi.renderArea.extent = extent_;
-			rpbi.clearValueCount = 2;
-			rpbi.pClearValues = clears.data();
-			vkCmdBeginRenderPass(slot.cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
-			if (i + 1 == info.clears) {
-				vkCmdBindPipeline(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
-				VkViewport vp{};
-				vp.width = (float)extent_.width;
-				vp.height = (float)extent_.height;
-				vp.maxDepth = 1.f;
-				vkCmdSetViewport(slot.cmd, 0, 1, &vp);
-				VkRect2D scissor{};
-				scissor.extent = extent_;
-				vkCmdSetScissor(slot.cmd, 0, 1, &scissor);
-				vkCmdBindDescriptorSets(slot.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 0, 1,
-										&slot.descriptorSet, 0, nullptr);
-				vkCmdPushConstants(slot.cmd, pipelineLayout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(uint32_t),
-								   &info.gpuLoad);
-				VkDeviceSize offset = 0;
-				vkCmdBindVertexBuffers(slot.cmd, 0, 1, &vertexBuffer_, &offset);
-				vkCmdBindIndexBuffer(slot.cmd, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
-				vkCmdDrawIndexed(slot.cmd, kCubeIndexCount, 1, 0, 0, 0);
+		// Cube draws are split into contiguous ranges, one per submission; the first submission also runs the clears.
+		const uint32_t draws = config_.workload.drawCalls;
+		const uint32_t submissions = config_.workload.submissions;
+		for (uint32_t s = 0; s < submissions; ++s) {
+			const VkCommandBuffer cmd = slot.cmds[s];
+			VkCheck(vkResetCommandBuffer(cmd, 0), "vkResetCommandBuffer");
+			VkCommandBufferBeginInfo bi{};
+			bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+			VkCheck(vkBeginCommandBuffer(cmd, &bi), "vkBeginCommandBuffer");
+			const uint32_t first = s * (draws / submissions) + std::min(s, draws % submissions);
+			const uint32_t count = draws / submissions + (s < draws % submissions ? 1u : 0u);
+			if (s == 0) {
+				RecordClearPasses_(cmd, slot, info, imageIndex, first, count);
+			} else {
+				RecordLoadPass_(cmd, slot, info, imageIndex, first, count);
 			}
-			vkCmdEndRenderPass(slot.cmd);
-		}
-		VkCheck(vkEndCommandBuffer(slot.cmd), "vkEndCommandBuffer");
+			VkCheck(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 
-		VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-		VkSubmitInfo si{};
-		si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-		si.waitSemaphoreCount = 1;
-		si.pWaitSemaphores = &slot.imageAvailable;
-		si.pWaitDstStageMask = &waitStage;
-		si.commandBufferCount = 1;
-		si.pCommandBuffers = &slot.cmd;
-		si.signalSemaphoreCount = 1;
-		si.pSignalSemaphores = &renderFinished_[pendingImageIndex_];
-		VkCheck(vkQueueSubmit(queue_, 1, &si, slot.inFlightFence), "vkQueueSubmit");
+			// Submission order alone does not order memory between submissions, so each one waits on the previous
+			// submission's semaphore. Only the first waits for the swapchain image, and only the last signals the
+			// present semaphore and the frame fence.
+			const bool last = s + 1 == submissions;
+			VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+			if (s > 0) {
+				waitStage |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+			}
+			VkSubmitInfo si{};
+			si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+			si.waitSemaphoreCount = 1;
+			si.pWaitSemaphores = s == 0 ? &slot.imageAvailable : &slot.chain[s - 1];
+			si.pWaitDstStageMask = &waitStage;
+			si.commandBufferCount = 1;
+			si.pCommandBuffers = &cmd;
+			si.signalSemaphoreCount = 1;
+			si.pSignalSemaphores = last ? &renderFinished_[pendingImageIndex_] : &slot.chain[s];
+			VkCheck(vkQueueSubmit(queue_, 1, &si, last ? slot.inFlightFence : VK_NULL_HANDLE), "vkQueueSubmit");
+		}
 	}
 
 	PresentResult Present(const FrameInfo&) override
@@ -188,8 +175,11 @@ public:
 private:
 	struct FrameSlot
 	{
-		VkCommandBuffer cmd = VK_NULL_HANDLE;
+		/// One command buffer per queue submission of the frame.
+		std::vector<VkCommandBuffer> cmds;
 		VkSemaphore imageAvailable = VK_NULL_HANDLE;
+		/// Semaphores chaining consecutive submissions of the frame (submissions - 1 of them).
+		std::vector<VkSemaphore> chain;
 		VkFence inFlightFence = VK_NULL_HANDLE;
 		VkBuffer uniformBuffer = VK_NULL_HANDLE;
 		VkDeviceMemory uniformMemory = VK_NULL_HANDLE;
@@ -379,7 +369,7 @@ private:
 
 		VkDescriptorSetLayoutBinding binding{};
 		binding.binding = 0;
-		binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 		binding.descriptorCount = 1;
 		binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 		VkDescriptorSetLayoutCreateInfo dlci{};
@@ -422,9 +412,17 @@ private:
 
 	void CreateFrameSlots_()
 	{
+		const uint32_t submissions = config_.workload.submissions;
+		VkPhysicalDeviceProperties props{};
+		vkGetPhysicalDeviceProperties(physical_, &props);
+		const VkDeviceSize alignment = std::max<VkDeviceSize>(props.limits.minUniformBufferOffsetAlignment, 1);
+		uniformStride_ = ((VkDeviceSize)sizeof(FrameConstants) + alignment - 1) / alignment * alignment;
+		spdlog::info("Workload: {} cube draw calls in {} submissions per frame", config_.workload.drawCalls,
+					 submissions);
+
 		slots_.resize(config_.framesInFlight);
 		VkDescriptorPoolSize poolSize{};
-		poolSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		poolSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 		poolSize.descriptorCount = (uint32_t)slots_.size();
 		VkDescriptorPoolCreateInfo dpci{};
 		dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -438,17 +436,22 @@ private:
 			cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
 			cai.commandPool = cmdPool_;
 			cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-			cai.commandBufferCount = 1;
-			VkCheck(vkAllocateCommandBuffers(device_, &cai, &slot.cmd), "vkAllocateCommandBuffers");
+			cai.commandBufferCount = submissions;
+			slot.cmds.resize(submissions);
+			VkCheck(vkAllocateCommandBuffers(device_, &cai, slot.cmds.data()), "vkAllocateCommandBuffers");
 			VkSemaphoreCreateInfo sei{};
 			sei.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
 			VkCheck(vkCreateSemaphore(device_, &sei, nullptr, &slot.imageAvailable), "vkCreateSemaphore");
+			slot.chain.resize(submissions - 1);
+			for (VkSemaphore& link : slot.chain) {
+				VkCheck(vkCreateSemaphore(device_, &sei, nullptr, &link), "vkCreateSemaphore(chain)");
+			}
 			VkFenceCreateInfo fi{};
 			fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 			fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 			VkCheck(vkCreateFence(device_, &fi, nullptr, &slot.inFlightFence), "vkCreateFence");
 
-			CreateBuffer_(sizeof(FrameConstants), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+			CreateBuffer_(uniformStride_ * config_.workload.drawCalls, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
 						  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
 						  slot.uniformBuffer, slot.uniformMemory);
 
@@ -466,19 +469,91 @@ private:
 			write.dstSet = slot.descriptorSet;
 			write.dstBinding = 0;
 			write.descriptorCount = 1;
-			write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+			write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 			write.pBufferInfo = &dbi;
 			vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
 		}
 	}
 
+	/// Writes one FrameConstants block per cube, each at its dynamic-offset stride.
 	void UpdateUniforms_(const FrameInfo& info, FrameSlot& slot)
 	{
-		const FrameConstants constants = BuildFrameConstants(info.sceneTimeSec, extent_.width, extent_.height, true);
+		const CameraMatrices camera = BuildCamera(extent_.width, extent_.height, true);
+		const uint32_t draws = config_.workload.drawCalls;
 		void* mapped = nullptr;
-		VkCheck(vkMapMemory(device_, slot.uniformMemory, 0, sizeof(constants), 0, &mapped), "vkMapMemory(uniform)");
-		std::memcpy(mapped, &constants, sizeof(constants));
+		VkCheck(vkMapMemory(device_, slot.uniformMemory, 0, uniformStride_ * draws, 0, &mapped),
+				"vkMapMemory(uniform)");
+		char* bytes = static_cast<char*>(mapped);
+		for (uint32_t i = 0; i < draws; ++i) {
+			const FrameConstants constants = BuildCubeConstants(info.sceneTimeSec, camera, cubePlacements_[i]);
+			std::memcpy(bytes + uniformStride_ * i, &constants, sizeof(constants));
+		}
 		vkUnmapMemory(device_, slot.uniformMemory);
+	}
+
+	/// First submission of a frame: runs the clear passes; the last one also draws this submission's cubes.
+	void RecordClearPasses_(const VkCommandBuffer cmd, const FrameSlot& slot, const FrameInfo& info,
+							const uint32_t imageIndex, const uint32_t first, const uint32_t count)
+	{
+		std::array<VkClearValue, 2> clears{};
+		clears[0].color.float32[0] = kClearR;
+		clears[0].color.float32[1] = kClearG;
+		clears[0].color.float32[2] = kClearB;
+		clears[0].color.float32[3] = 1.f;
+		clears[1].depthStencil.depth = 1.f;
+		for (uint32_t i = 0; i < info.clears; ++i) {
+			VkRenderPassBeginInfo rpbi{};
+			rpbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+			rpbi.renderPass = renderPass_;
+			rpbi.framebuffer = framebuffers_[slotIndex_ * images_.size() + imageIndex];
+			rpbi.renderArea.extent = extent_;
+			rpbi.clearValueCount = 2;
+			rpbi.pClearValues = clears.data();
+			vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+			if (i + 1 == info.clears) {
+				DrawCubes_(cmd, slot, first, count, info.gpuLoad);
+			}
+			vkCmdEndRenderPass(cmd);
+		}
+	}
+
+	/// Later submissions of a frame: load the previous submission's color and depth, then draw their cubes.
+	void RecordLoadPass_(const VkCommandBuffer cmd, const FrameSlot& slot, const FrameInfo& info,
+						 const uint32_t imageIndex, const uint32_t first, const uint32_t count)
+	{
+		VkRenderPassBeginInfo rpbi{};
+		rpbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+		rpbi.renderPass = renderPassLoad_;
+		rpbi.framebuffer = framebuffers_[slotIndex_ * images_.size() + imageIndex];
+		rpbi.renderArea.extent = extent_;
+		vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+		DrawCubes_(cmd, slot, first, count, info.gpuLoad);
+		vkCmdEndRenderPass(cmd);
+	}
+
+	/// Binds the cube pipeline state and draws cubes [first, first + count), each with its own uniform block.
+	void DrawCubes_(const VkCommandBuffer cmd, const FrameSlot& slot, const uint32_t first, const uint32_t count,
+					const uint32_t gpuLoad)
+	{
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+		VkViewport vp{};
+		vp.width = (float)extent_.width;
+		vp.height = (float)extent_.height;
+		vp.maxDepth = 1.f;
+		vkCmdSetViewport(cmd, 0, 1, &vp);
+		VkRect2D scissor{};
+		scissor.extent = extent_;
+		vkCmdSetScissor(cmd, 0, 1, &scissor);
+		vkCmdPushConstants(cmd, pipelineLayout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(uint32_t), &gpuLoad);
+		VkDeviceSize offset = 0;
+		vkCmdBindVertexBuffers(cmd, 0, 1, &vertexBuffer_, &offset);
+		vkCmdBindIndexBuffer(cmd, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
+		for (uint32_t i = first; i < first + count; ++i) {
+			const auto dynamicOffset = (uint32_t)(uniformStride_ * i);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 0, 1, &slot.descriptorSet, 1,
+									&dynamicOffset);
+			vkCmdDrawIndexed(cmd, kCubeIndexCount, 1, 0, 0, 0);
+		}
 	}
 
 	void CreateSwapchain_()
@@ -496,6 +571,8 @@ private:
 		}
 		width_ = extent_.width;
 		height_ = extent_.height;
+		cubePlacements_ = BuildCubePlacements(config_.workload.drawCalls, (float)extent_.width / (float)extent_.height,
+											  kCubePlacementSeed);
 
 		uint32_t imageCount = std::max(config_.swap.bufferCount, caps.minImageCount);
 		if (caps.maxImageCount > 0 && imageCount > caps.maxImageCount) {
@@ -611,24 +688,34 @@ private:
 
 	void CreateRenderPass_()
 	{
+		renderPass_ = BuildRenderPass_(false);
+		renderPassLoad_ = BuildRenderPass_(true);
+	}
+
+	/// Color and depth pass. `loadContents` keeps what earlier submissions of the frame drew instead of clearing.
+	/// Depth is kept past the pass whenever a later submission of the frame will read it.
+	VkRenderPass BuildRenderPass_(const bool loadContents)
+	{
+		const bool depthKept = loadContents || config_.workload.submissions > 1;
 		VkAttachmentDescription color{};
 		color.format = swapFormat_;
 		color.samples = VK_SAMPLE_COUNT_1_BIT;
-		color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+		color.loadOp = loadContents ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
 		color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 		color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 		color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-		color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		color.initialLayout = loadContents ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_UNDEFINED;
 		color.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
 		VkAttachmentDescription depth{};
 		depth.format = depthFormat_;
 		depth.samples = VK_SAMPLE_COUNT_1_BIT;
-		depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-		depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+		depth.loadOp = loadContents ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+		depth.storeOp = depthKept ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
 		depth.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 		depth.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-		depth.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		depth.initialLayout =
+			loadContents ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
 		depth.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
 		VkAttachmentReference colorRef{};
@@ -663,7 +750,9 @@ private:
 		rpci.pSubpasses = &subpass;
 		rpci.dependencyCount = 1;
 		rpci.pDependencies = &dep;
-		VkCheck(vkCreateRenderPass(device_, &rpci, nullptr, &renderPass_), "vkCreateRenderPass");
+		VkRenderPass pass = VK_NULL_HANDLE;
+		VkCheck(vkCreateRenderPass(device_, &rpci, nullptr, &pass), "vkCreateRenderPass");
+		return pass;
 	}
 
 	void CreateDepthImage_(FrameSlot& slot)
@@ -795,6 +884,9 @@ private:
 			if (slot.imageAvailable) {
 				vkDestroySemaphore(device_, slot.imageAvailable, nullptr);
 			}
+			for (VkSemaphore link : slot.chain) {
+				vkDestroySemaphore(device_, link, nullptr);
+			}
 			if (slot.inFlightFence) {
 				vkDestroyFence(device_, slot.inFlightFence, nullptr);
 			}
@@ -890,6 +982,10 @@ private:
 			vkDestroyRenderPass(device_, renderPass_, nullptr);
 			renderPass_ = VK_NULL_HANDLE;
 		}
+		if (renderPassLoad_) {
+			vkDestroyRenderPass(device_, renderPassLoad_, nullptr);
+			renderPassLoad_ = VK_NULL_HANDLE;
+		}
 		if (swapchain_) {
 			vkDestroySwapchainKHR(device_, swapchain_, nullptr);
 			swapchain_ = VK_NULL_HANDLE;
@@ -917,6 +1013,8 @@ private:
 	std::vector<VkFramebuffer> framebuffers_;
 	std::vector<VkSemaphore> renderFinished_;
 	VkRenderPass renderPass_ = VK_NULL_HANDLE;
+	/// Same attachments as renderPass_, loading instead of clearing; used by submissions after the first.
+	VkRenderPass renderPassLoad_ = VK_NULL_HANDLE;
 	VkShaderModule vertModule_ = VK_NULL_HANDLE;
 	VkShaderModule fragModule_ = VK_NULL_HANDLE;
 	VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
@@ -931,6 +1029,10 @@ private:
 	size_t slotIndex_ = 0;
 	uint32_t pendingImageIndex_ = 0;
 	VkPresentMode presentMode_ = VkPresentMode::FifoKhr;
+	/// Byte distance between consecutive cube uniform blocks (aligned to minUniformBufferOffsetAlignment).
+	VkDeviceSize uniformStride_ = 0;
+	/// World-space offset of each cube drawn this frame, one per draw call.
+	std::vector<CubePlacement> cubePlacements_;
 };
 } // namespace
 

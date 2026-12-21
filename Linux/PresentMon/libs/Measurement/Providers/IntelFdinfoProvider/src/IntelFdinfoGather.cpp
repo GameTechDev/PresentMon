@@ -214,18 +214,6 @@ void MergeIntelFdinfoText(const std::string& text, std::map<std::string, IntelFd
 	merged.vramBytes += vramBytes;
 }
 
-std::optional<std::string> ReadIntelFdinfoPciBdf(const std::string& path)
-{
-	const FdinfoFileHeader header = ParseFdinfoHeader(path);
-	if (header.pciBdf.empty()) {
-		return std::nullopt;
-	}
-	if (header.driver != "i915" && header.driver != "xe") {
-		return std::nullopt;
-	}
-	return header.pciBdf;
-}
-
 std::vector<std::string> DiscoverIntelFdinfoPathsForDriver(const int workloadPid, const std::string& procRoot,
 														   const std::string& driverName)
 {

@@ -11,8 +11,12 @@ add_library(pmon_common_utilities STATIC
   src/log/LogDestination.cpp
   src/log/LogSpdlog.cpp
   src/log/IsolatedEnvLogger.cpp
-  src/log/SpdlogConsole.cpp
+  src/log/SpdlogInit.cpp
+  src/diag/JsonlLogLine.cpp
+  src/diag/LogFields.cpp
+  src/diag/LogFormatMode.cpp
   src/MonotonicClock.cpp
+  src/sys/ForkGeneration.cpp
   src/sys/ProcessGroups.cpp
 )
 set_target_properties(pmon_common_utilities PROPERTIES POSITION_INDEPENDENT_CODE ON)

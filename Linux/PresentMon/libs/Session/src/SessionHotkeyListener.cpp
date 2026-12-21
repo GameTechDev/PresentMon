@@ -196,7 +196,6 @@ SessionHotkeyListener::SessionHotkeyListener(SessionHotkeyListener&& other) noex
 	: binding_(other.binding_)
 	, deviceFds_(std::move(other.deviceFds_))
 	, pollFds_(std::move(other.pollFds_))
-	, errorMessage_(std::move(other.errorMessage_))
 	, togglePending_(other.togglePending_)
 	, leftCtrlDown_(other.leftCtrlDown_)
 	, rightCtrlDown_(other.rightCtrlDown_)
@@ -220,7 +219,6 @@ SessionHotkeyListener& SessionHotkeyListener::operator=(SessionHotkeyListener&& 
 		binding_ = other.binding_;
 		deviceFds_ = std::move(other.deviceFds_);
 		pollFds_ = std::move(other.pollFds_);
-		errorMessage_ = std::move(other.errorMessage_);
 		togglePending_ = other.togglePending_;
 		leftCtrlDown_ = other.leftCtrlDown_;
 		rightCtrlDown_ = other.rightCtrlDown_;

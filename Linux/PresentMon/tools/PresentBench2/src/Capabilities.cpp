@@ -5,9 +5,6 @@
 #include <PresentBench2/JsonWriter.h>
 #include <PresentBench2/wsi/BenchWindow.h>
 
-#include <vulkan/vulkan.h>
-
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -23,6 +20,34 @@ namespace {
 	}
 	return false;
 }
+
+/// Owns a probe VkInstance and, once set, its surface; both are destroyed on every exit path, including a throw.
+class ProbeInstance_
+{
+public:
+	/// Takes ownership of `instance`, which must be a valid instance.
+	explicit ProbeInstance_(VkInstance instance)
+		: instance_(instance)
+	{}
+	ProbeInstance_(const ProbeInstance_&) = delete;
+	ProbeInstance_& operator=(const ProbeInstance_&) = delete;
+	/// Destroys the surface (when one was set) before the instance.
+	~ProbeInstance_()
+	{
+		if (surface_ != VK_NULL_HANDLE) {
+			vkDestroySurfaceKHR(instance_, surface_, nullptr);
+		}
+		vkDestroyInstance(instance_, nullptr);
+	}
+
+	/// Records the surface created from this instance so it is destroyed first.
+	void SetSurface(VkSurfaceKHR surface) { surface_ = surface; }
+private:
+	/// Instance created by the probe.
+	VkInstance instance_ = VK_NULL_HANDLE;
+	/// Surface created from `instance_`, or VK_NULL_HANDLE when none was created.
+	VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+};
 
 [[nodiscard]] WsiCapability ProbeOneWsi(WsiBackend backend, const BenchConfig& config)
 {
@@ -49,29 +74,33 @@ namespace {
 			report.reason = "vkCreateInstance failed";
 			return report;
 		}
+		ProbeInstance_ probe(instance);
 		VkSurfaceKHR surface = VK_NULL_HANDLE;
 		try {
 			surface = window->CreateSurface(instance);
 		} catch (const std::exception& ex) {
 			report.reason = ex.what();
-			vkDestroyInstance(instance, nullptr);
 			return report;
 		}
+		probe.SetSurface(surface);
 
 		uint32_t physCount = 0;
 		vkEnumeratePhysicalDevices(instance, &physCount, nullptr);
-		if (physCount > 0) {
+		// The probe reads the surface limits of the device the benchmark will use.
+		const uint32_t deviceIndex = config.deviceIndex.value_or(0u);
+		if (deviceIndex < physCount) {
 			std::vector<VkPhysicalDevice> phys(physCount);
 			vkEnumeratePhysicalDevices(instance, &physCount, phys.data());
+			const VkPhysicalDevice device = phys[deviceIndex];
 			VkSurfaceCapabilitiesKHR caps{};
-			if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(phys[0], surface, &caps) == VK_SUCCESS) {
+			if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, surface, &caps) == VK_SUCCESS) {
 				report.minImageCount = caps.minImageCount;
 				report.maxImageCount = caps.maxImageCount;
 			}
 			uint32_t modeCount = 0;
-			vkGetPhysicalDeviceSurfacePresentModesKHR(phys[0], surface, &modeCount, nullptr);
+			vkGetPhysicalDeviceSurfacePresentModesKHR(device, surface, &modeCount, nullptr);
 			std::vector<VkPresentModeKHR> modes(modeCount);
-			vkGetPhysicalDeviceSurfacePresentModesKHR(phys[0], surface, &modeCount, modes.data());
+			vkGetPhysicalDeviceSurfacePresentModesKHR(device, surface, &modeCount, modes.data());
 			for (const auto mode : modes) {
 				switch (mode) {
 				case VK_PRESENT_MODE_IMMEDIATE_KHR:
@@ -91,8 +120,6 @@ namespace {
 				}
 			}
 		}
-		vkDestroySurfaceKHR(instance, surface, nullptr);
-		vkDestroyInstance(instance, nullptr);
 	} catch (const std::exception& ex) {
 		report.connectable = false;
 		report.reason = ex.what();
@@ -118,6 +145,7 @@ CapabilityReport ProbeCapabilities(const BenchConfig& config)
 	if (vkCreateInstance(&ici, nullptr, &instance) != VK_SUCCESS) {
 		return report;
 	}
+	const ProbeInstance_ probe(instance);
 
 	uint32_t physCount = 0;
 	vkEnumeratePhysicalDevices(instance, &physCount, nullptr);
@@ -150,7 +178,6 @@ CapabilityReport ProbeCapabilities(const BenchConfig& config)
 		}
 		report.devices.push_back(std::move(device));
 	}
-	vkDestroyInstance(instance, nullptr);
 	return report;
 }
 

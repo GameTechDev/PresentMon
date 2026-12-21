@@ -33,6 +33,8 @@ public:
 	void Clear();
 	void MergeStaticHoldLastValues(
 		const std::unordered_map<pmon::lin::msr::StreamId, pmon::lin::msr::StreamPayload>& staticValues);
+	/// Toggles frame recording. Call with present ingest paused (StreamCoordinator::WithPresentIngestPaused), so no
+	/// present is partly emitted at the toggle.
 	void SetFrameRecordingEnabled(bool enabled);
 	/// Reports whether frame-participating events are currently recorded.
 	[[nodiscard]] bool FrameRecordingEnabled() const;
@@ -72,7 +74,17 @@ private:
 	std::uint64_t incompleteFrameHoldTimeoutNs_ = kDefaultIncompleteFrameHoldTimeoutNs;
 
 	static constexpr std::uint64_t kDefaultIncompleteFrameHoldTimeoutNs = 1'500'000'000ULL;
-	static constexpr std::size_t kMaxSegmentSamplesPerStream = 256;
+	/// Extra history kept beyond the hold timeout: a present's anchor time can precede the arrival of its first
+	/// event by the time spent inside the present call.
+	static constexpr std::uint64_t kSegmentHistorySlackNs = 1'000'000'000ULL;
+	/// Hard cap on samples kept per stream (memory bound only; retention is by age). Covers the default retention
+	/// at the fastest supported poll period (2.5 ms) with margin.
+	static constexpr std::size_t kMaxSegmentSamplesPerStream = 4096;
+
+	/// Drops samples too old to be the nearest sample to any frame still pending. Samples are kept by age (hold
+	/// timeout plus slack), independent of the poll period, and the newest sample at or before the age cutoff is kept
+	/// as the boundary sample so an anchor at the cutoff still finds its nearest neighbor.
+	void TrimSegmentHistory_(std::deque<TimedSegmentSample_>& history) const;
 
 	/// Serializes collector configuration, event mutation, and snapshots.
 	mutable std::mutex eventMutex_;

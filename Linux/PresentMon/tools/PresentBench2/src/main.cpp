@@ -5,20 +5,20 @@
 #include <PresentBench2/Capabilities.h>
 #include <PresentBench2/CliOptions.h>
 
-#include <CommonUtilities/log/SpdlogConsole.h>
+#include <CommonUtilities/log/LogFormat.h>
+#include <CommonUtilities/log/SpdlogInit.h>
+
+#include <spdlog/spdlog.h>
 
 #include <cstdio>
 #include <iostream>
-#include <memory>
-#include <spdlog/sinks/basic_file_sink.h>
-#include <spdlog/spdlog.h>
 
 namespace pb2 = pmon::lin::pb2;
 namespace util = pmon::lin::util;
 
 int main(int argc, char** argv)
 {
-	util::log::InitSpdlogConsole();
+	util::log::InitSpdlog("stderr", "text", util::log::kPb2Tag);
 
 	if (auto code = pb2::cli::Options::Init(argc, argv, true)) {
 		std::cerr << pb2::cli::Options::GetDiagnostics();
@@ -35,9 +35,8 @@ int main(int argc, char** argv)
 
 	if (!config.logPath.empty()) {
 		try {
-			auto fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(config.logPath, true);
-			auto logger = std::make_shared<spdlog::logger>("presentbench2", fileSink);
-			spdlog::set_default_logger(logger);
+			// Each info line reaches the file as it is logged, so a reader can watch the run progress.
+			util::log::InitSpdlog(config.logPath, "text", util::log::kPb2Tag);
 		} catch (const std::exception& ex) {
 			std::cerr << "error: failed to open log file: " << ex.what() << "\n";
 			return 2;

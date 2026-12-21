@@ -89,7 +89,6 @@ public:
 private:
 	enum class MemoState
 	{
-		Unknown,
 		Available,
 		Unavailable,
 	};

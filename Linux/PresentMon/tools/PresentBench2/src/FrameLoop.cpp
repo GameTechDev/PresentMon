@@ -37,6 +37,10 @@ FrameLoopResult RunFrameLoop(const BenchConfig& config, IBenchWindow& window, IR
 	const std::optional<int64_t> durationLimitNs =
 		config.durationSeconds ? std::optional<int64_t>((int64_t)(*config.durationSeconds * 1'000'000'000.0))
 							   : std::nullopt;
+	const bool spikesEnabled = config.spikePeriodMs > 0 && config.spikeFrameMs > 0;
+	const int64_t spikePeriodNs = (int64_t)config.spikePeriodMs * 1'000'000;
+	const int64_t spikeExtraNs = ((int64_t)config.spikeFrameMs - (int64_t)config.frameSleepMs) * 1'000'000;
+	int64_t nextSpikeNs = runStartNs + spikePeriodNs;
 
 	board.Update([&](RunStatus& s) {
 		s.state = RunState::Running;
@@ -57,6 +61,9 @@ FrameLoopResult RunFrameLoop(const BenchConfig& config, IBenchWindow& window, IR
 
 			const uint32_t frameId = frameIndex + 1;
 			if (config.frameSleepMs > 0) {
+				if (spikesEnabled && TakeDueSpike(MonotonicNowNs(), spikePeriodNs, nextSpikeNs)) {
+					waiter.ExtendNext(spikeExtraNs);
+				}
 				waiter.Wait();
 			}
 

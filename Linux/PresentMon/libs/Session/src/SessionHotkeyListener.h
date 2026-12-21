@@ -39,8 +39,6 @@ public:
 	[[nodiscard]] bool ConsumeToggle();
 	/// FDs to poll alongside capture sockets (keyboard devices).
 	[[nodiscard]] const std::vector<int>& PollFds() const { return pollFds_; }
-	/// Last setup or I/O error; empty when healthy.
-	[[nodiscard]] const std::string& ErrorMessage() const { return errorMessage_; }
 
 	SessionHotkeyListener(const SessionHotkeyListener&) = delete;
 	SessionHotkeyListener& operator=(const SessionHotkeyListener&) = delete;
@@ -62,7 +60,6 @@ private:
 	Binding binding_;
 	std::vector<int> deviceFds_;
 	std::vector<int> pollFds_;
-	std::string errorMessage_;
 	bool togglePending_ = false;
 	bool leftCtrlDown_ = false;
 	bool rightCtrlDown_ = false;

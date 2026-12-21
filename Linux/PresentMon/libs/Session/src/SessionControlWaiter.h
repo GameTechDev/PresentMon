@@ -23,6 +23,7 @@ class SessionControlWaiter
 {
 public:
 	void SetSupervisorPid(pid_t pid);
+	/// Exit code of the supervisor once it has exited; empty while it runs or when its status is unknown.
 	[[nodiscard]] std::optional<int> SupervisorExitCode() const;
 
 	void RequestShutdown();
@@ -43,7 +44,11 @@ private:
 	mutable std::mutex mutex_;
 	mutable std::condition_variable cv_;
 	pid_t supervisorPid_ = -1;
+	/// Exit code (or 128 plus signal) when this waiter reaped the supervisor; empty when it exited but its status is
+	/// unknown (reaped elsewhere, for example by the kernel under SIGCHLD=SIG_IGN).
 	std::optional<int> supervisorExitCode_;
+	/// Latched once the supervisor is known to be gone, whether or not its exit status was obtained.
+	bool supervisorExited_ = false;
 	bool shutdownRequested_ = false;
 	bool terminateWorkloadRequested_ = false;
 	bool segmentBoundaryRequested_ = false;

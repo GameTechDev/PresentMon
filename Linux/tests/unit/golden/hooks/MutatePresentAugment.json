@@ -1,0 +1,6 @@
+{
+  "hook": "MutatePresentAugment",
+  "subscribers": [
+    "overlay"
+  ]
+}

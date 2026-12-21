@@ -16,7 +16,26 @@
 #include <string_view>
 #include <vector>
 
+namespace pmon::lin::ipc {
+class RawEventDispatcher;
+}
+
 namespace pmon::lin::msr {
+class FrameClaimBus;
+class IPresentSource;
+
+/// Session services handed to every provider once, before activation. A null member means the session has no such
+/// service (catalog-only coordinators have no present source).
+struct ProviderServices
+{
+	/// Present source of the session, or null.
+	IPresentSource* presentSource = nullptr;
+	/// Frame channel dispatcher for record types beyond present, or null.
+	ipc::RawEventDispatcher* frameEvents = nullptr;
+	/// Bus that announces every ingested present, or null when no present provider is wired.
+	FrameClaimBus* frameClaims = nullptr;
+};
+
 /// One catalog stream row returned from a provider’s device-scoped discovery.
 struct ProviderStreamCatalogEntry
 {
@@ -79,11 +98,20 @@ public:
 	/// Enumerates device-scoped catalog proposals for the given discovery context.
 	[[nodiscard]] virtual std::vector<ProviderDeviceCatalog> DiscoverStreamsByDevice(WorkloadPid workloadPid) = 0;
 	/// Starts delivery for one resolved binding; coordinator calls once per binding in the active reconcile set (not
-	/// per subscriber).
+	/// per subscriber). Lifecycle calls (this and DeactivateAllBindings) must run inside
+	/// PollScheduler::RunWithCallbacksPaused when the provider polls: poll callbacks read the same provider state.
 	virtual void ActivateStreamBinding(const ResolvedStreamBinding& binding, IEventSink& sink, WorkloadPid workloadPid,
 									   std::optional<uint64_t> pollPeriodNs) = 0;
-	/// Tears down every binding on this provider instance (coordinator calls before the next reconcile pass).
+	/// Tears down every binding on this provider instance (coordinator calls before the next reconcile pass). Same
+	/// callback-pause requirement as ActivateStreamBinding.
 	virtual void DeactivateAllBindings() = 0;
+
+	/// Receives the session services once, before any activation (coordinator calls for every provider). Default:
+	/// ignores them.
+	virtual void BindSession(const ProviderServices&) {}
+	/// Drops every session registration made by BindSession (frame listeners, dispatcher handlers). The coordinator
+	/// calls it before it clears the present source. Default: no-op.
+	virtual void UnbindSession() {}
 
 	/// Optional one-shot read for static delivery rows; default returns no value.
 	[[nodiscard]] virtual std::optional<StreamPayload> QueryStaticStream(const ResolvedStreamBinding& binding,

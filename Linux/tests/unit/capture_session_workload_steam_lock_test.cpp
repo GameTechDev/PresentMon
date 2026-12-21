@@ -2,19 +2,16 @@
 // SPDX-License-Identifier: MIT
 
 #include "CaptureSessionWorkload.h"
+#include "MeasurementIpcTestHelpers.h"
 #include "MeasurementBootstrap.h"
 #include "SessionControlWaiter.h"
 
 #include <Session/CaptureSessionConfig.h>
 #include <Session/SessionRun.h>
-#include <VulkanLayerHost/VulkanCaptureHost.h>
-#include <VulkanLayerHost/VulkanCaptureIpc.h>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <fstream>
-#include <string>
-#include <string_view>
 #include <unistd.h>
 
 #include <optional>
@@ -23,19 +20,8 @@ namespace fs = std::filesystem;
 
 namespace cap = pmon::lin::ses::cap;
 namespace ses = pmon::lin::ses;
-namespace vkp = pmon::lin::vkp;
 
 namespace {
-[[nodiscard]] bool ExecEnvironContains_(const int pid, const std::string_view needle)
-{
-	std::ifstream environFile("/proc/" + std::to_string(pid) + "/environ", std::ios::binary);
-	if (!environFile) {
-		return false;
-	}
-	std::string blob((std::istreambuf_iterator<char>(environFile)), std::istreambuf_iterator<char>());
-	return blob.find(std::string(needle)) != std::string::npos;
-}
-
 [[nodiscard]] bool FrameExportHasCatalogId(const ses::CaptureSessionWorkload& workload, const char* catalogId)
 {
 	for (const ses::SessionLoadout::FrameExportColumn& column : workload.FrameExportColumns()) {
@@ -93,13 +79,11 @@ private:
 };
 } // namespace
 
-// ResolveSteamAppIdentity reads /proc/pid/environ (exec-time environ only on Linux), not post-start setenv.
+// ResolveSteamAppIdentity reads /proc/pid/environ (exec-time environ only on Linux).
+// ctest supplies SteamAppId via catch_discover_tests ENVIRONMENT.
 TEST_CASE("OnPresenterLocked materializes Steam static exports before ApplyLoadoutSubscriptions",
 		  "[unit][ci][session][steam]")
 {
-	if (!ExecEnvironContains_(static_cast<int>(getpid()), "SteamAppId=730")) {
-		SKIP("SteamAppId must be in exec environ (/proc/pid/environ); CI sets it via run-ci-unit-tests.sh");
-	}
 	const int workloadPid = static_cast<int>(getpid());
 
 	const fs::path portableHome = fs::temp_directory_path() / "pmon_steam_lock_test_home";
@@ -108,13 +92,11 @@ TEST_CASE("OnPresenterLocked materializes Steam static exports before ApplyLoado
 	WritePortableSteamAppManifest_(portableHome);
 	const ScopedHomeOverride portableHomeScope(portableHome);
 
-	vkp::VulkanCaptureHost host;
-	host.SetPresentBasedWorkloadLock(true);
-	const vkp::VulkanCaptureIpcMessage present =
-		vkp::MakeCaptureIpcPresentMessage(workloadPid, 1, 100, 200, 1, 0x1000, 0, 0);
-	host.InjectIpcMessageForUnitTest(present);
-	REQUIRE(host.LockedPresenterPid().has_value());
-	REQUIRE(*host.LockedPresenterPid() == workloadPid);
+	ses::SessionIpcListener listener(false);
+	listener.Frame().Arbiter().SetPresentBasedLock(true);
+	pmon::lin::test::ObservePresent(listener.Frame(), workloadPid, 0.0);
+	REQUIRE(listener.Frame().LockedPresenterPid().has_value());
+	REQUIRE(*listener.Frame().LockedPresenterPid() == workloadPid);
 
 	ses::MeasurementBootstrap bootstrap;
 	const ses::SessionLoadout plan = bootstrap.BuildDefaultLoadout(true, false);
@@ -122,7 +104,7 @@ TEST_CASE("OnPresenterLocked materializes Steam static exports before ApplyLoado
 	config.runOptions.supervisorLayout = ses::SessionSupervisorLayout::Supervisor;
 
 	cap::SessionControlWaiter control;
-	ses::CaptureSessionWorkload workload(host, plan, config, control);
+	ses::CaptureSessionWorkload workload(listener, plan, config, control);
 	workload.OnPresenterLocked();
 
 	const std::optional<pmon::lin::msr::StreamPayload> appId =
@@ -136,9 +118,6 @@ TEST_CASE("OnPresenterLocked materializes Steam static exports before ApplyLoado
 
 TEST_CASE("OnPresenterLocked assigns stream ids for all-columns Steam exports", "[unit][ci][session][steam]")
 {
-	if (!ExecEnvironContains_(static_cast<int>(getpid()), "SteamAppId=730")) {
-		SKIP("SteamAppId must be in exec environ (/proc/pid/environ); CI sets it via run-ci-unit-tests.sh");
-	}
 	const int workloadPid = static_cast<int>(getpid());
 
 	const fs::path portableHome = fs::temp_directory_path() / "pmon_steam_allcols_test_home";
@@ -147,12 +126,10 @@ TEST_CASE("OnPresenterLocked assigns stream ids for all-columns Steam exports", 
 	WritePortableSteamAppManifest_(portableHome);
 	const ScopedHomeOverride portableHomeScope(portableHome);
 
-	vkp::VulkanCaptureHost host;
-	host.SetPresentBasedWorkloadLock(true);
-	const vkp::VulkanCaptureIpcMessage present =
-		vkp::MakeCaptureIpcPresentMessage(workloadPid, 1, 100, 200, 1, 0x1000, 0, 0);
-	host.InjectIpcMessageForUnitTest(present);
-	REQUIRE(host.LockedPresenterPid().has_value());
+	ses::SessionIpcListener listener(false);
+	listener.Frame().Arbiter().SetPresentBasedLock(true);
+	pmon::lin::test::ObservePresent(listener.Frame(), workloadPid, 0.0);
+	REQUIRE(listener.Frame().LockedPresenterPid().has_value());
 
 	ses::MeasurementBootstrap bootstrap;
 	const ses::SessionLoadout plan = bootstrap.BuildDefaultLoadout(true, true);
@@ -161,7 +138,7 @@ TEST_CASE("OnPresenterLocked assigns stream ids for all-columns Steam exports", 
 	config.outputOptions.allFrameCsvColumns = true;
 
 	cap::SessionControlWaiter control;
-	ses::CaptureSessionWorkload workload(host, plan, config, control);
+	ses::CaptureSessionWorkload workload(listener, plan, config, control);
 	workload.OnPresenterLocked();
 
 	REQUIRE(FrameExportHasStreamIdForCatalogId(workload, "#steam_app_id"));

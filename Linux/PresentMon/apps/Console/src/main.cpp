@@ -3,7 +3,8 @@
 
 #include "CliOptions.h"
 
-#include <CommonUtilities/log/SpdlogConsole.h>
+#include <CommonUtilities/log/SpdlogInit.h>
+#include <Ipc/Inspection.h>
 #include <Session/CaptureSessionConfig.h>
 #include <Session/Commands.h>
 #include <Session/SessionCaptureOutputs.h>
@@ -15,10 +16,37 @@
 #include <vector>
 
 namespace cli = pmon::lin::cli;
+namespace ipc = pmon::lin::ipc;
 namespace util = pmon::lin::util;
 namespace ses = pmon::lin::ses;
 
 namespace {
+/// InspectSection bits of the `dump` item flags; `--all` selects every item.
+[[nodiscard]] uint32_t DumpSections_(const cli::Options& opt)
+{
+	if (opt.dumpAll) {
+		return (uint32_t)ipc::InspectSection::UiTree | (uint32_t)ipc::InspectSection::Metrics |
+			   ipc::kInspectSurfaceSections;
+	}
+	uint32_t sections = 0;
+	if (opt.dumpComposed) {
+		sections |= (uint32_t)ipc::InspectSection::SurfaceComposed;
+	}
+	if (opt.dumpSwapchain) {
+		sections |= (uint32_t)ipc::InspectSection::SurfaceSwapchain;
+	}
+	if (opt.dumpOverlayImage) {
+		sections |= (uint32_t)ipc::InspectSection::SurfaceOverlay;
+	}
+	if (opt.dumpUiTree) {
+		sections |= (uint32_t)ipc::InspectSection::UiTree;
+	}
+	if (opt.dumpMetrics) {
+		sections |= (uint32_t)ipc::InspectSection::Metrics;
+	}
+	return sections;
+}
+
 [[nodiscard]] ses::SessionRunOptions BuildSessionRunOptions_(const cli::Options& opt)
 {
 	ses::SessionRunOptions runOpts{};
@@ -46,13 +74,18 @@ namespace {
 	if (opt.delay) {
 		runOpts.delaySeconds = *opt.delay;
 	}
-	const std::string layerDest = opt.layerLog ? *opt.layerLog : "stderr";
-	const std::string layerLevel = opt.layerLogLevel ? *opt.layerLogLevel : *opt.logLevel;
-	runOpts.childLayerLog = ses::ChildLayerLogOptions{layerDest, layerLevel};
-	if (opt.layerPath) {
-		runOpts.layerPath = *opt.layerPath;
+	const std::string frameworkDest = opt.frameworkLog ? *opt.frameworkLog : "stderr";
+	const std::string frameworkLevel = opt.frameworkLogLevel ? *opt.frameworkLogLevel : *opt.logLevel;
+	const std::string frameworkFormat = opt.frameworkLogFormat ? *opt.frameworkLogFormat : *opt.logFormat;
+	runOpts.childFrameworkLog = ses::ChildFrameworkLogOptions{frameworkDest, frameworkLevel, frameworkFormat};
+	if (opt.frameworkPath) {
+		runOpts.frameworkPath = *opt.frameworkPath;
 	}
 	runOpts.autoKillPresentTarget = !opt.noAutokill;
+	runOpts.overlay = (bool)opt.overlay;
+	runOpts.graphicsApi = *opt.graphicsApi;
+	runOpts.agentMode = (bool)opt.agentMode;
+	runOpts.enableSnapshot = (bool)opt.enableSnapshot;
 	runOpts.supervisorLayout =
 		opt.steam ? ses::SessionSupervisorLayout::Supervisor : ses::SessionSupervisorLayout::Direct;
 	if (opt.steam) {
@@ -71,9 +104,9 @@ void RunCapture_(const cli::Options& opt)
 
 	ses::CaptureSessionConfig config{};
 	config.runOptions = BuildSessionRunOptions_(opt);
-	config.outputOptions = ses::SessionCaptureOutputOptions{.writeSummary = static_cast<bool>(opt.summary),
-															.allFrameCsvColumns = static_cast<bool>(opt.allColumns),
-															.keepFirstFrame = static_cast<bool>(opt.keepFirstFrame)};
+	config.outputOptions = ses::SessionCaptureOutputOptions{.writeSummary = (bool)opt.summary,
+															.allFrameCsvColumns = (bool)opt.allColumns,
+															.keepFirstFrame = (bool)opt.keepFirstFrame};
 
 	if (!opt.steam) {
 		if (opt.pid || opt.targetName) {
@@ -94,13 +127,11 @@ void RunCapture_(const cli::Options& opt)
 	if (opt.steam) {
 		spdlog::info("capture session: steam supervisor outname base='{}'", config.outNameBase.string());
 	} else {
-		spdlog::info("capture session: child supervisor target='{}'", childArgv.front());
+		spdlog::info("capture session: launched process='{}'", childArgv.front());
 	}
 
-	ses::ValidateCaptureTimingCli(static_cast<bool>(opt.captureHotkey), opt.captureSignals,
-								  static_cast<bool>(opt.duration), static_cast<bool>(opt.stop),
-								  static_cast<bool>(opt.delay), config.runOptions.stopSeconds,
-								  config.runOptions.delaySeconds);
+	ses::ValidateCaptureTimingCli((bool)opt.captureHotkey, opt.captureSignals, (bool)opt.duration, (bool)opt.stop,
+								  (bool)opt.delay, config.runOptions.stopSeconds, config.runOptions.delaySeconds);
 
 	ses::RunCaptureCommand(std::move(config));
 }
@@ -119,18 +150,39 @@ int main(int argc, const char* const* argv)
 	}
 
 	const auto& opt = cli::Options::Get();
-	util::log::InitSpdlogConsole();
-	util::log::ApplySpdlogLevel(*opt.logLevel);
+	try {
+		util::log::InitSpdlog(*opt.log, *opt.logFormat);
+		util::log::ApplySpdlogLevel(*opt.logLevel);
+	} catch (const std::exception& e) {
+		std::cerr << "error: cannot initialize log destination '" << *opt.log << "': " << e.what() << '\n';
+		return 1;
+	}
 
 	try {
 		spdlog::info("log level set to '{}'", *opt.logLevel);
 		if (opt.listStreams.Active()) {
 			ses::StreamListCommandOptions listOpts{};
-			listOpts.showPrivate = static_cast<bool>(opt.listStreamsShowPrivate);
+			listOpts.showPrivate = (bool)opt.listStreamsShowPrivate;
 			if (opt.listStreamsCsv) {
 				listOpts.csvOutput = *opt.listStreamsCsv;
 			}
 			ses::RunStreamListCommand(listOpts);
+			return 0;
+		}
+		if (opt.snapshot.Active()) {
+			ses::SnapshotCommandOptions snapshotOpts{};
+			snapshotOpts.outName = *opt.snapshotOutname;
+			ses::RunSnapshotCommand(snapshotOpts, std::cout);
+			return 0;
+		}
+		if (opt.dump.Active()) {
+			ses::DumpCommandOptions dumpOpts{};
+			dumpOpts.outName = *opt.dumpOutname;
+			dumpOpts.sections = DumpSections_(opt);
+			dumpOpts.bestEffort = (bool)opt.dumpAll;
+			// --all writes the manifest too, so the bundle always says what was and was not produced.
+			dumpOpts.manifest = (bool)opt.dumpManifest || dumpOpts.bestEffort;
+			ses::RunDumpCommand(dumpOpts, std::cout);
 			return 0;
 		}
 		RunCapture_(opt);

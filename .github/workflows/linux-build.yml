@@ -46,6 +46,7 @@ jobs:
             clang-19 \
             cmake \
             ninja-build \
+            glslang-tools \
             libvulkan-dev \
             libwayland-dev \
             wayland-protocols \
@@ -60,6 +61,12 @@ jobs:
       - name: Unit tests (CI tag)
         id: ci_unit_tests
         run: ./scripts/run-ci-unit-tests.sh --preset clang-release --junit-dir build/clang-release/ci-junit
+
+      # Generated SPIR-V must match its sources, and library includes must respect the module boundaries.
+      - name: Generated shaders and include boundaries
+        run: |
+          ctest --test-dir build/clang-release -R 'SpirvUpToDate' --output-on-failure
+          ./scripts/check-lib-include-boundaries.sh
 
       # `defaults.run.working-directory` applies only to `run:` steps; `uses:` actions
       # resolve paths from the repository root, so JUnit output lives under Linux/.

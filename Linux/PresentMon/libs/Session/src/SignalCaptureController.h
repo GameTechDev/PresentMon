@@ -18,7 +18,6 @@ enum class SessionHangupPolicy
 {
 	EndCaptureSession,
 	TerminateActiveWorkload,
-	IgnoreWhenNoActiveWorkload,
 };
 
 /// SIGINT handler + signalfd poll (SIGHUP always; SIGUSR1 when signal-toggle mode). Enqueues via {@link

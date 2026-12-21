@@ -1,0 +1,8 @@
+{
+  "core_required": true,
+  "hooks": [
+    "LifecycleDeviceDestroying"
+  ],
+  "name": "vkDestroyDevice",
+  "scope": "device"
+}

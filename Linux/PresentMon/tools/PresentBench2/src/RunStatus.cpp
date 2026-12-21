@@ -84,6 +84,16 @@ void RunStatusBoard::RequestQuit()
 	}
 }
 
+void RunStatusBoard::RequestQuitFromSignal() noexcept
+{
+	quit_ = true;
+	if (quitFd_ >= 0) {
+		const char byte = 1;
+		// Nothing to report from a signal handler; a full pipe already holds a wake-up byte.
+		(void)::write(quitFd_, &byte, 1);
+	}
+}
+
 bool RunStatusBoard::QuitRequested() const { return quit_.load(); }
 
 void RunStatusBoard::SetQuitWriteFd(int fd) { quitFd_ = fd; }

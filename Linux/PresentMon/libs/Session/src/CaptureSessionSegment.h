@@ -36,12 +36,14 @@ public:
 	}
 	/// Clears prior segment state, seeds static values, and starts both aggregation consumers.
 	void BeginRecording(CaptureSessionWorkload& workload);
-	/// Stops both aggregation consumers at one event boundary.
-	void EndRecording();
+	/// Stops both aggregation consumers at one event boundary, with present ingest paused.
+	void EndRecording(CaptureSessionWorkload& workload);
 	/// Merges static hold-last values into the frame collector.
 	void MergeStaticExportSeeds(
 		const std::unordered_map<pmon::lin::msr::StreamId, pmon::lin::msr::StreamPayload>& staticValues);
 	/// Stops recording, snapshots one coherent frame set, and writes frame and summary outputs.
+	/// Returns the presents collected in the window (before CSV filtering) for the no-presents check; the summary
+	/// and segment IPC report the CSV row count instead.
 	[[nodiscard]] std::size_t FinalizeAndWrite(CaptureSessionWorkload& workload, const CaptureSessionConfig& config,
 											   int64_t segmentStartNs, int64_t endNs,
 											   std::optional<unsigned> segmentIndex = std::nullopt);

@@ -9,17 +9,15 @@
 #include <Measurement/StreamAggregationBinding.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
 
-namespace pmon::lin::vkp {
-class VulkanCaptureHost;
-}
-
 namespace pmon::lin::msr {
+class IPresentSource;
 class IStreamProvider;
 
 /// One stream to subscribe when batching via `SubscribeToStreams`.
@@ -53,9 +51,9 @@ public:
 	StreamCoordinator(const StreamCoordinator&) = delete;
 	StreamCoordinator& operator=(const StreamCoordinator&) = delete;
 
-	/// Production factory: registers bundled providers and wires the Vulkan capture host when non-null.
+	/// Production factory: registers bundled providers and wires the session's present source when non-null.
 	[[nodiscard]] static std::unique_ptr<StreamCoordinator> CreateWithCoreProviders(
-		vkp::VulkanCaptureHost* captureHost = nullptr);
+		IPresentSource* presentSource = nullptr);
 
 	/// Returns the hierarchical stream catalog for the current resolve session; triggers lazy resolve when needed.
 	[[nodiscard]] StreamCatalog GetStreamCatalog() const;
@@ -63,6 +61,10 @@ public:
 	void MaterializeWorkloadStaticStreams(int workloadPid);
 	/// Subscribes to many event streams then activates providers once (derived upstreams included).
 	void SubscribeToStreams(std::span<const StreamSubscribeRequest> requests, IEventSink& sink);
+	/// Runs \p body while present ingest is paused, so no present is partly emitted during it. Use it to toggle
+	/// sinks that gate on recording. \p body must only call sink setters: calling coordinator methods from it can
+	/// deadlock with activation, which takes the resolve lock before the ingest pause.
+	void WithPresentIngestPaused(const std::function<void()>& body);
 	/// One-shot read for catalog rows with static delivery; empty when unavailable or unknown scope.
 	[[nodiscard]] std::optional<StreamPayload> QueryStaticStream(
 		std::string_view catalogId, std::optional<LogicalDeviceId> logicalDeviceId = std::nullopt) const;

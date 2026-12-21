@@ -1,0 +1,6 @@
+{
+  "hook": "MutatePresentComposed",
+  "subscribers": [
+    "inspection"
+  ]
+}

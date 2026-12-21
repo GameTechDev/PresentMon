@@ -13,9 +13,9 @@
 #include "Measurement/IEventSink.h"
 #include "StreamCoordinatorImpl.h"
 #include "StreamRegistry.h"
-#include "VulkanPresentHostProvider.h"
+#include "PresentRecorderProvider.h"
 
-#include <VulkanLayerHost/VulkanCaptureHost.h>
+#include <Measurement/IPresentSource.h>
 
 #include <Measurement/LogicalDeviceDescriptor.h>
 
@@ -374,11 +374,18 @@ StreamCoordinator::~StreamCoordinator() = default;
 
 StreamCoordinatorImpl::~StreamCoordinatorImpl()
 {
-	std::lock_guard lock(resolveMutex_);
-	if (captureHost_ != nullptr) {
-		captureHost_->SetLockedPidHandler({});
-		captureHost_->SetIngestHandler({});
+	// Providers drop their session registrations first, so nothing listens on the claim bus or the frame dispatcher
+	// once the source handlers are cleared below.
+	for (ProviderInstance_& instance : providers_) {
+		instance.provider->UnbindSession();
 	}
+	// Unhooked before taking resolveMutex_: clearing waits for an in-flight handler call, and the locked-pid
+	// handler takes resolveMutex_ itself.
+	if (presentSource_ != nullptr) {
+		presentSource_->SetLockedPidHandler({});
+		presentSource_->SetPresentHandler({});
+	}
+	std::lock_guard lock(resolveMutex_);
 	if (emitRouter_) {
 		pollScheduler_.RunWithCallbacksPaused(
 			[this] { emitRouter_->ReconfigureProviders([this] { DeactivateProviders_(); }); });
@@ -389,12 +396,11 @@ StreamCoordinatorImpl::~StreamCoordinatorImpl()
 	requestedPeriodNsByScope_.clear();
 }
 
-std::unique_ptr<StreamCoordinator> StreamCoordinator::CreateWithCoreProviders(vkp::VulkanCaptureHost* captureHost)
+std::unique_ptr<StreamCoordinator> StreamCoordinator::CreateWithCoreProviders(IPresentSource* presentSource)
 {
 	auto impl = std::make_unique<Impl>();
-	impl->captureHost_ = captureHost;
 	impl->RegisterProviders(CreateCoreStreamProviders(impl->pollScheduler_, impl->registry_, *impl));
-	impl->WireVulkanCaptureHost_(captureHost);
+	impl->WirePresentSource_(presentSource);
 	impl->ResolveRegistry(MakeDiscoveryWorkloadPid());
 	return std::unique_ptr<StreamCoordinator>(new StreamCoordinator(std::move(impl)));
 }
@@ -409,6 +415,11 @@ void StreamCoordinator::MaterializeWorkloadStaticStreams(const int workloadPid)
 void StreamCoordinator::SubscribeToStreams(const std::span<const StreamSubscribeRequest> requests, IEventSink& sink)
 {
 	impl_->SubscribeToStreams(requests, sink);
+}
+
+void StreamCoordinator::WithPresentIngestPaused(const std::function<void()>& body)
+{
+	impl_->WithPresentIngestPaused(body);
 }
 
 std::optional<StreamPayload> StreamCoordinator::QueryStaticStream(
@@ -607,26 +618,30 @@ void StreamCoordinatorImpl::MaterializeWorkloadStaticStreams(const WorkloadPid w
 	RefreshCatalogFromWorkloadDiscovery_(workloadPid);
 }
 
-vulkan::VulkanPresentHostProvider* StreamCoordinatorImpl::VulkanPresentProvider_()
+present::PresentRecorderProvider* StreamCoordinatorImpl::PresentProvider_()
 {
 	for (auto& instance : providers_) {
-		if (instance.provider->ProviderNamespace() == "pmon_vulkan_present") {
-			return dynamic_cast<vulkan::VulkanPresentHostProvider*>(instance.provider.get());
+		if (instance.provider->ProviderNamespace() == "pmon_present") {
+			return dynamic_cast<present::PresentRecorderProvider*>(instance.provider.get());
 		}
 	}
 	return nullptr;
 }
 
-void StreamCoordinatorImpl::WireVulkanCaptureHost_(vkp::VulkanCaptureHost* captureHost)
+void StreamCoordinatorImpl::WirePresentSource_(IPresentSource* presentSource)
 {
-	captureHost_ = captureHost;
-	if (captureHost_ == nullptr) {
-		return;
+	presentSource_ = presentSource;
+	const ProviderServices services{
+		.presentSource = presentSource_,
+		.frameEvents = presentSource_ != nullptr ? presentSource_->FrameEvents() : nullptr,
+		.frameClaims = &frameClaims_,
+	};
+	for (ProviderInstance_& instance : providers_) {
+		instance.provider->BindSession(services);
 	}
-	if (vulkan::VulkanPresentHostProvider* provider = VulkanPresentProvider_()) {
-		provider->BindCaptureHost(captureHost_);
+	if (presentSource_ != nullptr) {
+		presentSource_->SetLockedPidHandler([this](const int /*pid*/) { ReconcileActivation_(); });
 	}
-	captureHost_->SetLockedPidHandler([this](const int /*pid*/) { ReconcileActivation_(); });
 }
 
 StreamCatalog StreamCoordinatorImpl::GetStreamCatalog() const
@@ -710,6 +725,17 @@ bool StreamCoordinatorImpl::RegisterSubscription_(const std::string_view catalog
 	return true;
 }
 
+void StreamCoordinatorImpl::WithPresentIngestPaused(const std::function<void()>& body)
+{
+	// Taken without resolveMutex_: ingest never takes it, and the body must not call back into the coordinator.
+	if (present::PresentRecorderProvider* presentProvider = PresentProvider_()) {
+		const std::unique_lock<std::mutex> ingestPause = presentProvider->PauseIngest();
+		body();
+		return;
+	}
+	body();
+}
+
 void StreamCoordinatorImpl::SubscribeToStreams(const std::span<const StreamSubscribeRequest> requests, IEventSink& sink)
 {
 	std::lock_guard lock(resolveMutex_);
@@ -745,8 +771,8 @@ std::optional<StreamPayload> StreamCoordinatorImpl::QueryStaticStream(
 
 WorkloadPid StreamCoordinatorImpl::BuildActivateWorkloadPid_() const
 {
-	if (captureHost_ != nullptr) {
-		if (const auto pid = captureHost_->LockedPresenterPid()) {
+	if (presentSource_ != nullptr) {
+		if (const auto pid = presentSource_->LockedPresenterPid()) {
 			return WorkloadPid{*pid};
 		}
 	}
@@ -756,6 +782,12 @@ WorkloadPid StreamCoordinatorImpl::BuildActivateWorkloadPid_() const
 void StreamCoordinatorImpl::ReconcileActivation_()
 {
 	std::lock_guard lock(resolveMutex_);
+	// Present ingest reads the present provider's bindings and sink on the source thread; hold it off for the
+	// whole reconfiguration. Taken before the poll pause and route lock to match the ingest path's lock order.
+	std::unique_lock<std::mutex> ingestPause;
+	if (present::PresentRecorderProvider* presentProvider = PresentProvider_()) {
+		ingestPause = presentProvider->PauseIngest();
+	}
 	requestedPeriodNsByScope_.clear();
 	std::set<OverlapKey_, OverlapKeyLess_> required;
 

@@ -26,6 +26,11 @@ enum class PollBootstrapKind
 };
 
 /// Shared activate/deactivate and poll-scheduler wiring for primary (non-derived) stream providers.
+///
+/// Thread contract: this base class is not internally synchronized. When the provider has a PollScheduler, every
+/// ActivateStreamBinding and DeactivateAllBindings call must run inside PollScheduler::RunWithCallbacksPaused, which
+/// keeps poll callbacks (InvokePollStream_ and OnPollStream_ in subclasses) from running concurrently with lifecycle
+/// changes. StreamCoordinator already does this; tests that drive a provider directly must do the same.
 class StreamProviderBase : public IStreamProvider
 {
 public:

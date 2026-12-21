@@ -48,8 +48,6 @@ protected:
 	[[nodiscard]] PollBootstrapKind PollBootstrapKindForBinding_(const ResolvedStreamBinding& binding) const override;
 	void OnBoundWorkloadPidChanged(WorkloadPid workloadPid) override;
 
-	[[nodiscard]] const std::string& DriverName() const { return driverName_; }
-
 	[[nodiscard]] const std::vector<std::string>& FdinfoPaths() const { return fdinfoPaths_; }
 
 	[[nodiscard]] const std::map<std::string, pmon::lin::pcom::IntelFdinfoGpuState>& GpusForPollWake_(uint64_t nowNs);

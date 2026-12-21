@@ -11,7 +11,9 @@
 
 #include <atomic>
 #include <barrier>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -329,6 +331,45 @@ TEST_CASE("FrameRecordCollector blocks younger complete frame until head complet
 	REQUIRE(agg::PresentStartMsForStream(collector.Records()[1], msr::StreamId{1}) == Catch::Approx(2.0));
 }
 
+TEST_CASE("FrameRecordCollector gives each frame released after a hold timeout its own frame index",
+		  "[unit][ci][frame_record]")
+{
+	// Frames queued behind a held head are released together; a per-frame stream must keep each frame's own
+	// value instead of latching the same segment sample for every frame.
+	std::unordered_map<std::uint32_t, std::string> idMap{
+		{1, "#present_start_ms"},
+		{2, "#present_frame_index"},
+		{4, "#swapchain_handle"},
+	};
+	agg::FrameRecordCollector collector;
+	SetCollectorIdMap(collector, std::move(idMap));
+	collector.SetStreamAggregationBindings({
+		{1, msr::aggb::kFrameEssentialAnchor},
+		{2, msr::aggb::kFrameOptionalSegmentSample},
+		{4, msr::aggb::kFrameEssential},
+	});
+	collector.SetIncompleteFrameHoldTimeoutNs(100'000'000ULL);
+	collector.SetFrameRecordingEnabled(true);
+	const msr::TimestampNs t0{0};
+	// Group 1 never gets a swap chain, so it holds the queue; groups 2-5 complete behind it.
+	collector.OnEvent(MakePresentMeasurement(msr::StreamId{1}, msr::GroupId{1}, 1.0, t0));
+	for (std::uint32_t group = 2; group <= 5; ++group) {
+		collector.OnEvent(MakePresentMeasurement(msr::StreamId{1}, msr::GroupId{group}, 1.0 + group, t0));
+		collector.OnEvent(MakePresentMeasurement(msr::StreamId{2}, msr::GroupId{group}, (double)group, t0));
+		collector.OnEvent(MakeSwapchainHandle(msr::StreamId{4}, msr::GroupId{group}, 0xBEEFULL, t0));
+	}
+	REQUIRE(collector.Records().empty());
+	// A later event past the hold timeout releases the head and the queued frames together.
+	collector.OnEvent(MakePresentMeasurement(msr::StreamId{1}, msr::GroupId{6}, 7.0, msr::TimestampNs{200'000'000ULL}));
+
+	REQUIRE(collector.Records().size() == 5);
+	for (std::size_t i = 1; i < collector.Records().size(); ++i) {
+		const std::optional<double> index = agg::FrameFieldScalar(collector.Records()[i], msr::StreamId{2});
+		REQUIRE(index.has_value());
+		REQUIRE(*index == Catch::Approx((double)(i + 1)));
+	}
+}
+
 TEST_CASE("FrameRecordCollector times out incomplete head and releases partial fields", "[unit][ci][frame_record]")
 {
 	std::unordered_map<std::uint32_t, std::string> idMap{
@@ -390,6 +431,68 @@ TEST_CASE("FrameRecordCollector ClearFrameRecordingState retains associated metr
 			Catch::Approx(55.0));
 }
 
+namespace {
+/// Collector with a present anchor/end pair and one polled segment stream (id 10).
+void BindAnchoredSegmentCollector_(agg::FrameRecordCollector& collector)
+{
+	collector.SetStreamIdToCatalogId({
+		{1, "#present_start_ms"},
+		{2, "#present_end_ms"},
+		{10, "#cpu_util_percent"},
+	});
+	collector.SetStreamAggregationBindings({
+		{1, msr::aggb::kFrameEssentialAnchor},
+		{2, msr::aggb::kFrameEssential},
+		{10, msr::aggb::kSegmentDefault},
+	});
+	collector.SetFrameRecordingEnabled(true);
+}
+} // namespace
+
+TEST_CASE("FrameRecordCollector drops segment samples older than the retention window but keeps the boundary sample",
+		  "[unit][ci][frame_record]")
+{
+	agg::FrameRecordCollector collector;
+	BindAnchoredSegmentCollector_(collector);
+
+	// 25 ms polling for 3 s. Retention is the 1.5 s hold timeout plus 1 s slack, so at t = 3 s the cutoff is 0.5 s.
+	constexpr int kSampleCount = 121;
+	for (int i = 0; i < kSampleCount; ++i) {
+		collector.OnEvent(MakeSegmentSample(msr::StreamId{10}, 1000.0 + (double)i,
+											msr::TimestampNs{(std::uint64_t)i * 25'000'000ULL}));
+	}
+
+	const msr::GroupId group{1};
+	collector.OnEvent(MakePresentMeasurement(msr::StreamId{1}, group, 0.0));
+	collector.OnEvent(MakePresentMeasurement(msr::StreamId{2}, group, 1.0));
+
+	REQUIRE(collector.Records().size() == 1);
+	// An anchor at 0 ms is older than everything kept; it latches the boundary sample (the 0.5 s one, index 20).
+	REQUIRE(msr::StreamPayloadAsDouble(collector.Records()[0].associatedMetrics.at(msr::StreamId{10})) ==
+			Catch::Approx(1020.0));
+}
+
+TEST_CASE("FrameRecordCollector keeps anchor-time samples for a frame held the full hold timeout at fast polling",
+		  "[unit][ci][frame_record]")
+{
+	agg::FrameRecordCollector collector;
+	BindAnchoredSegmentCollector_(collector);
+
+	// Group 1 starts at 0 ms but its end never arrives, so it is released by the 1.5 s hold timeout. Samples arrive
+	// every 25 ms meanwhile; a count-limited history would have evicted the 0 ms sample by then.
+	const msr::GroupId group{1};
+	collector.OnEvent(MakePresentMeasurement(msr::StreamId{1}, group, 0.0, msr::TimestampNs{0}));
+	constexpr int kSampleCount = 61;
+	for (int i = 0; i < kSampleCount; ++i) {
+		collector.OnEvent(MakeSegmentSample(msr::StreamId{10}, 1000.0 + (double)i,
+											msr::TimestampNs{(std::uint64_t)i * 25'000'000ULL}));
+	}
+
+	REQUIRE(collector.Records().size() == 1);
+	REQUIRE(msr::StreamPayloadAsDouble(collector.Records()[0].associatedMetrics.at(msr::StreamId{10})) ==
+			Catch::Approx(1000.0));
+}
+
 TEST_CASE("FrameRecordCollector concurrent segment samples", "[unit][ci][frame_record]")
 {
 	agg::FrameRecordCollector collector;
@@ -406,8 +509,8 @@ TEST_CASE("FrameRecordCollector concurrent segment samples", "[unit][ci][frame_r
 		threads.emplace_back([&, t] {
 			start.arrive_and_wait();
 			for (int i = 0; i < kSamplesPerThread; ++i) {
-				collector.OnEvent(MakeConcurrentSegmentSample(streamId, static_cast<double>(t * 1000 + i),
-															  msr::TimestampNs{static_cast<std::uint64_t>(i)}));
+				collector.OnEvent(
+					MakeConcurrentSegmentSample(streamId, (double)(t * 1000 + i), msr::TimestampNs{(std::uint64_t)i}));
 			}
 		});
 	}

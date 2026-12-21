@@ -3,11 +3,10 @@
 
 #include <Aggregation/SegmentSummaryAccumulator.h>
 
+#include <Aggregation/StreamStatsCompute.h>
+
 #include <Measurement/StreamEvent.h>
 
-#include <algorithm>
-#include <cstdint>
-#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -18,49 +17,12 @@ namespace msr = pmon::lin::msr;
 class StreamStatsRollup_
 {
 public:
-	void Observe(const double value)
-	{
-		sum_ += value;
-		++count_;
-		min_ = std::min(min_, value);
-		max_ = std::max(max_, value);
-		samples_.push_back(value);
-	}
+	void Observe(const double value) { samples_.push_back(value); }
 
-	[[nodiscard]] bool HasSamples() const { return count_ > 0; }
+	[[nodiscard]] bool HasSamples() const { return !samples_.empty(); }
 
-	[[nodiscard]] StreamStats Finalize() const
-	{
-		StreamStats stats{};
-		if (count_ == 0) {
-			return stats;
-		}
-		stats.sampleCount = count_;
-		stats.min = min_;
-		stats.max = max_;
-		stats.mean = sum_ / static_cast<double>(count_);
-		if (samples_.empty()) {
-			return stats;
-		}
-		std::vector<double> sorted = samples_;
-		std::ranges::sort(sorted);
-		const auto percentile = [&sorted](const double p) -> double {
-			const double rank = p * static_cast<double>(sorted.size() - 1);
-			const std::size_t low = static_cast<std::size_t>(rank);
-			const std::size_t high = std::min(low + 1, sorted.size() - 1);
-			const double weight = rank - static_cast<double>(low);
-			return sorted[low] * (1.0 - weight) + sorted[high] * weight;
-		};
-		for (const double fraction : StreamStatsPercentileFractions()) {
-			stats.percentiles.emplace(fraction, percentile(fraction));
-		}
-		return stats;
-	}
+	[[nodiscard]] StreamStats Finalize() const { return ComputeStreamStats(samples_); }
 private:
-	double sum_ = 0.0;
-	std::size_t count_ = 0;
-	double min_ = std::numeric_limits<double>::infinity();
-	double max_ = -std::numeric_limits<double>::infinity();
 	std::vector<double> samples_;
 };
 

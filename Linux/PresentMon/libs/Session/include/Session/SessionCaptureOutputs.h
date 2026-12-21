@@ -38,5 +38,6 @@ void ApplyGravityMarkChildDefaults(std::vector<std::string>& childArgv, SessionR
 [[nodiscard]] std::filesystem::path ResolveDefaultOutName(const std::string& childExecutable);
 
 void ThrowIfSupervisorExitFailed(bool timedCapture, const SessionResult& result);
-void ThrowIfCaptureProducedNoFrames(const SessionResult& result);
+/// Throws when the capture wrote no frames; `cause` explains why (from the IPC recorder's counters).
+void ThrowIfCaptureProducedNoFrames(const SessionResult& result, const std::string& cause);
 } // namespace pmon::lin::ses

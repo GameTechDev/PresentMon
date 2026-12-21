@@ -43,7 +43,7 @@ function(pmon_add_isolated_component_test name)
   catch_discover_tests(${name}
     PROPERTIES
       LABELS "unit"
-      TIMEOUT 60
+      TIMEOUT ${PMON_UNIT_TEST_TIMEOUT}
       WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
   )
 endfunction()

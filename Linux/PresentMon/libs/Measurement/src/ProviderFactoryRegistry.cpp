@@ -3,7 +3,10 @@
 
 #include "ProviderFactoryRegistry.h"
 
+#include <Measurement/InjectedModuleRequirements.h>
+
 #include <algorithm>
+#include <utility>
 
 namespace pmon::lin::msr {
 ProviderFactoryRegistry& ProviderFactoryRegistry::Instance()
@@ -29,12 +32,28 @@ std::vector<ProviderFactoryRegistration> ProviderFactoryRegistry::SortedRegistra
 	return sorted;
 }
 
-void RegisterPrimaryStreamProvider(const int priority, PrimaryStreamProviderFactory factory)
+std::vector<std::string> RequiredInjectedModules()
 {
-	ProviderFactoryRegistry::Instance().Register(ProviderFactoryRegistration{.kind = ProviderRegistrationKind::Primary,
-																			 .priority = priority,
-																			 .primaryFactory = std::move(factory),
-																			 .derivedFactory = {}});
+	std::vector<std::string> modules;
+	for (const ProviderFactoryRegistration& registration : ProviderFactoryRegistry::Instance().SortedRegistrations()) {
+		for (const std::string& module : registration.injectedModules) {
+			if (std::ranges::find(modules, module) == modules.end()) {
+				modules.push_back(module);
+			}
+		}
+	}
+	return modules;
+}
+
+void RegisterPrimaryStreamProvider(const int priority, PrimaryStreamProviderFactory factory,
+								   std::vector<std::string> injectedModules)
+{
+	ProviderFactoryRegistry::Instance().Register(
+		ProviderFactoryRegistration{.kind = ProviderRegistrationKind::Primary,
+									.priority = priority,
+									.primaryFactory = std::move(factory),
+									.derivedFactory = {},
+									.injectedModules = std::move(injectedModules)});
 }
 
 void RegisterDerivedStreamProvider(const int priority, DerivedStreamProviderFactory factory)
@@ -42,6 +61,7 @@ void RegisterDerivedStreamProvider(const int priority, DerivedStreamProviderFact
 	ProviderFactoryRegistry::Instance().Register(ProviderFactoryRegistration{.kind = ProviderRegistrationKind::Derived,
 																			 .priority = priority,
 																			 .primaryFactory = {},
-																			 .derivedFactory = std::move(factory)});
+																			 .derivedFactory = std::move(factory),
+																			 .injectedModules = {}});
 }
 } // namespace pmon::lin::msr

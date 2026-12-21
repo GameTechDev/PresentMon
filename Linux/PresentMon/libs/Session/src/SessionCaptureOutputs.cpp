@@ -102,14 +102,14 @@ void ThrowIfSupervisorExitFailed(const bool timedCapture, const SessionResult& r
 	throw SessionError(std::format("child process exited with code {}", *result.childExitCode), *result.childExitCode);
 }
 
-void ThrowIfCaptureProducedNoFrames(const SessionResult& result)
+void ThrowIfCaptureProducedNoFrames(const SessionResult& result, const std::string& cause)
 {
 	if (result.captureFrameCount == 0) {
 		if (const char* allowEmpty = std::getenv("PMON_TEST_ALLOW_EMPTY_CAPTURE");
 			allowEmpty != nullptr && allowEmpty[0] != '\0' && allowEmpty[0] != '0') {
 			return;
 		}
-		throw SessionError("no present events captured (is the Vulkan layer loaded?)", 1);
+		throw SessionError("no present events captured: " + cause, 1);
 	}
 }
 } // namespace pmon::lin::ses

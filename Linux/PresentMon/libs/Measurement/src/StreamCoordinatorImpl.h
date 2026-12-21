@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <Measurement/FrameClaim.h>
 #include <Measurement/StreamEvent.h>
 #include <Measurement/StreamCoordinator.h>
 #include <Measurement/IEventSink.h>
@@ -14,6 +15,7 @@
 #include "PollScheduler.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -24,13 +26,10 @@
 #include <string_view>
 #include <vector>
 
-namespace pmon::lin::vkp {
-class VulkanCaptureHost;
-}
-
 namespace pmon::lin::msr {
-namespace vulkan {
-class VulkanPresentHostProvider;
+class IPresentSource;
+namespace present {
+class PresentRecorderProvider;
 }
 
 /// Internal coordinator state: provider registry, resolve, activation, and event routing.
@@ -85,13 +84,14 @@ struct StreamCoordinatorImpl
 	void RegisterProviders(std::vector<std::unique_ptr<IStreamProvider>> providers);
 	/// Runs discovery, winner selection, and populates `registry_` (once per coordinator lifetime).
 	void ResolveRegistry(WorkloadPid workloadPid);
-	/// Binds session capture host to the Vulkan present provider and lock notifications.
-	void WireVulkanCaptureHost_(vkp::VulkanCaptureHost* captureHost);
+	/// Hands the session services to every provider and sets the present source's locked-pid notifications.
+	void WirePresentSource_(IPresentSource* presentSource);
 	/// Returns cached hierarchical catalog; runs resolve first when `resolved_` is false.
 	[[nodiscard]] StreamCatalog GetStreamCatalog() const;
 	void MaterializeWorkloadStaticStreams(WorkloadPid workloadPid);
 	void RefreshCatalogFromWorkloadDiscovery_(WorkloadPid workloadPid);
 	void SubscribeToStreams(std::span<const StreamSubscribeRequest> requests, IEventSink& sink);
+	void WithPresentIngestPaused(const std::function<void()>& body);
 	[[nodiscard]] bool RegisterSubscription_(std::string_view catalogId, std::optional<LogicalDeviceId> logicalDeviceId,
 											 std::optional<uint64_t> pollPeriodNs, IEventSink& sink);
 
@@ -119,12 +119,14 @@ struct StreamCoordinatorImpl
 	void DeactivateProviders_();
 	void ApplyActivation_(WorkloadPid workloadPid, const std::set<OverlapKey_, OverlapKeyLess_>& required);
 	[[nodiscard]] WorkloadPid BuildActivateWorkloadPid_() const;
-	[[nodiscard]] vulkan::VulkanPresentHostProvider* VulkanPresentProvider_();
+	[[nodiscard]] present::PresentRecorderProvider* PresentProvider_();
 	[[nodiscard]] std::optional<ResolvedStreamEntry> FindEntryByCatalog_(
 		std::string_view catalogId, std::optional<LogicalDeviceId> logicalDeviceId) const;
 	[[nodiscard]] std::optional<ResolvedStreamEntry> FindEntryByStreamId_(StreamId streamId) const;
 	void RebuildSubscriptionRoutes_();
 
+	/// Frame claims of ingested presents; declared before providers_ so it outlives them.
+	FrameClaimBus frameClaims_;
 	std::vector<ProviderInstance_> providers_;
 	StreamRegistry registry_;
 	std::unique_ptr<CoordinatorRouterSink> emitRouter_;
@@ -145,7 +147,8 @@ struct StreamCoordinatorImpl
 	bool catalogWorkloadLocked_ = false;
 	/// Guards registry resolve, subscription records, and provider activation (recursive).
 	mutable std::recursive_mutex resolveMutex_;
-	vkp::VulkanCaptureHost* captureHost_ = nullptr;
+	/// Session present source (Frame channel handler), or null for catalog-only coordinators.
+	IPresentSource* presentSource_ = nullptr;
 };
 
 struct StreamCoordinator::Impl : StreamCoordinatorImpl

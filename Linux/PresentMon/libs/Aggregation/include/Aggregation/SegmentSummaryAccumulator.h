@@ -26,6 +26,8 @@ public:
 	void SetStreamIdToValueFormat(
 		std::unordered_map<std::uint32_t, pmon::lin::msr::StreamValueFormat> streamIdToValueFormat);
 	void Clear();
+	/// Toggles observation. Call with present ingest paused (StreamCoordinator::WithPresentIngestPaused), in the same
+	/// pause as the frame collector toggle.
 	void SetRecordingEnabled(bool enabled);
 	void SetSessionWallSeconds(double seconds);
 	void SetCompletedFrameCount(std::size_t count);

@@ -10,24 +10,47 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <format>
+#include <thread>
+
+namespace chro = std::chrono;
 
 namespace pmon::lin::ses::cap {
-[[nodiscard]] std::optional<int> WaitChildNonBlocking(const pid_t pid)
+namespace {
+/// How long a supervisor may take to exit after SIGTERM before it is killed.
+constexpr chro::seconds kSupervisorStopTimeout_{5};
+/// Pause between exit polls while a supervisor is stopping.
+constexpr chro::milliseconds kSupervisorPollInterval_{20};
+} // namespace
+
+[[nodiscard]] ChildPoll WaitChildNonBlocking(const pid_t pid)
 {
-	int status = 0;
-	const pid_t waited = waitpid(pid, &status, WNOHANG);
-	if (waited != pid) {
-		return std::nullopt;
+	for (;;) {
+		int status = 0;
+		const pid_t waited = waitpid(pid, &status, WNOHANG);
+		if (waited == pid) {
+			int exitCode = -1;
+			if (WIFEXITED(status)) {
+				exitCode = WEXITSTATUS(status);
+			} else if (WIFSIGNALED(status)) {
+				exitCode = 128 + WTERMSIG(status);
+			}
+			return ChildPoll{.state = ChildPollState::Reaped, .exitCode = exitCode};
+		}
+		if (waited == 0) {
+			return ChildPoll{.state = ChildPollState::Running, .exitCode = 0};
+		}
+		if (errno == EINTR) {
+			continue;
+		}
+		// ECHILD means this pid is not our unreaped child. Any other errno is also unsafe to signal.
+		if (errno != ECHILD) {
+			spdlog::warn("capture session: waitpid pid={} failed: {}", pid, std::strerror(errno));
+		}
+		return ChildPoll{.state = ChildPollState::NotOurChild, .exitCode = 0};
 	}
-	if (WIFEXITED(status)) {
-		return WEXITSTATUS(status);
-	}
-	if (WIFSIGNALED(status)) {
-		return 128 + WTERMSIG(status);
-	}
-	return -1;
 }
 
 [[nodiscard]] bool KnownPresenterProcessExited(const std::optional<int>& workloadPid)
@@ -41,20 +64,64 @@ namespace pmon::lin::ses::cap {
 	return errno == ESRCH;
 }
 
-void TerminateSupervisorIfRunning(const pid_t supervisorPid)
+std::optional<int> TerminateSupervisorIfRunning(const pid_t supervisorPid)
 {
 	if (supervisorPid <= 0) {
-		return;
+		return std::nullopt;
 	}
-	if (WaitChildNonBlocking(supervisorPid)) {
-		return;
+	const ChildPoll poll = WaitChildNonBlocking(supervisorPid);
+	if (poll.state == ChildPollState::Reaped) {
+		return poll.exitCode;
+	}
+	// Already reaped (or never our child). kill() here can hit a recycled pid.
+	if (poll.state == ChildPollState::NotOurChild) {
+		spdlog::debug("capture session: supervisor pid={} is not an unreaped child", supervisorPid);
+		return std::nullopt;
 	}
 	spdlog::info("capture session: stopping supervisor pid={}", supervisorPid);
 	if (kill(supervisorPid, SIGTERM) != 0) {
+		if (errno == ESRCH) {
+			spdlog::debug("capture session: supervisor pid={} exited before SIGTERM", supervisorPid);
+			return std::nullopt;
+		}
 		spdlog::warn("capture session: SIGTERM supervisor pid={} failed: {}", supervisorPid, std::strerror(errno));
-		return;
+		return std::nullopt;
 	}
-	(void)waitpid(supervisorPid, nullptr, 0);
+	// SIGTERM is not guaranteed to stop a supervisor (it may be stuck on a child that ignores the signal), so the
+	// wait polls against a deadline and escalates to SIGKILL instead of blocking shutdown forever.
+	const auto deadline = chro::steady_clock::now() + kSupervisorStopTimeout_;
+	bool killed = false;
+	for (;;) {
+		int status = 0;
+		const pid_t waited = waitpid(supervisorPid, &status, WNOHANG);
+		if (waited == supervisorPid) {
+			if (WIFEXITED(status)) {
+				return WEXITSTATUS(status);
+			}
+			if (WIFSIGNALED(status)) {
+				return 128 + WTERMSIG(status);
+			}
+			return -1;
+		}
+		if (waited == 0) {
+			if (!killed && chro::steady_clock::now() >= deadline) {
+				spdlog::warn("capture session: supervisor pid={} did not exit within {} s of SIGTERM; sending SIGKILL",
+							 supervisorPid, chro::duration_cast<chro::seconds>(kSupervisorStopTimeout_).count());
+				(void)kill(supervisorPid, SIGKILL);
+				killed = true;
+			}
+			std::this_thread::sleep_for(kSupervisorPollInterval_);
+			continue;
+		}
+		if (waited < 0 && errno == EINTR) {
+			continue;
+		}
+		if (waited < 0 && errno == ECHILD) {
+			return std::nullopt;
+		}
+		spdlog::warn("capture session: reap supervisor pid={} failed: {}", supervisorPid, std::strerror(errno));
+		return std::nullopt;
+	}
 }
 
 [[nodiscard]] SessionResult ValidateSessionTimingOptions(const SessionRunOptions& options)
@@ -114,8 +181,9 @@ void LogCaptureControlInfo(const SessionRunOptions& options, const bool supervis
 		break;
 	case SessionTimingControl::RunUntilChildExit:
 	default:
+		// Multi-workload episodes end when the presenting workload exits; the supervisor keeps running.
 		spdlog::info("capture control: default (record until {} exits)",
-					 supervisorMultiWorkload ? "presenter" : "presenter");
+					 supervisorMultiWorkload ? "the presenting workload" : "the child");
 		break;
 	}
 	if (supervisorMultiWorkload) {

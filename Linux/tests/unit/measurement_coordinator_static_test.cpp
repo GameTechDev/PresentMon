@@ -23,25 +23,10 @@
 #include <variant>
 #include <vector>
 
-#include <VulkanLayerHost/VulkanCaptureIpc.h>
-#include <VulkanLayerHost/VulkanEventTransport.h>
-
-#include <sys/socket.h>
 
 namespace msr = pmon::lin::msr;
-namespace vkp = pmon::lin::vkp;
 
 namespace {
-void SendTargetActivation(const std::string& socketSpec, const int workloadPid)
-{
-	const auto clientFd = vkp::ConnectAbstractVulkanEventSocket(socketSpec);
-	REQUIRE(clientFd.has_value());
-	const vkp::VulkanCaptureIpcMessage activation =
-		vkp::MakeCaptureIpcTargetActivationMessage(static_cast<uint32_t>(workloadPid), 0);
-	REQUIRE(send(*clientFd, &activation, sizeof(activation), MSG_NOSIGNAL) == static_cast<ssize_t>(sizeof(activation)));
-	close(*clientFd);
-}
-
 void EnsureCoreRegistryResolved(msr::StreamCoordinator& coordinator) { (void)coordinator.GetStreamCatalog(); }
 
 class StaticStubProvider final : public msr::IStreamProvider

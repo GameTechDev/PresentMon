@@ -38,7 +38,8 @@ TEST_CASE("ResolveSteamAppIdentity reads SteamAppId from process environ", "[uni
 {
 	const fs::path procRoot = fs::temp_directory_path() / "pmon-steam-appid-test";
 	fs::remove_all(procRoot);
-	const std::string environBlob = std::string{"SteamAppId=730\0SteamGameId=730\0", 33};
+	using std::string_literals::operator""s;
+	const std::string environBlob = "SteamAppId=730\0SteamGameId=730\0"s;
 	WriteProcTreeForAppId_(procRoot, 4242, 4000, environBlob);
 
 	const steam::SteamAppIdentity identity = steam::ResolveSteamAppIdentity(4242, procRoot.string());

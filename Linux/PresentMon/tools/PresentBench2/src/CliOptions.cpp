@@ -49,6 +49,22 @@ BenchConfig Options::ToConfig() const
 	cfg.logPath = *log;
 	cfg.frameSleepMs = *frameSleep;
 	cfg.coarseFrameWait = (bool)coarseFrameWait;
+	cfg.spikePeriodMs = *spikePeriodMs;
+	cfg.spikeFrameMs = *spikeFrameMs;
+	if ((cfg.spikePeriodMs == 0) != (cfg.spikeFrameMs == 0)) {
+		throw std::invalid_argument("--spike-period-ms and --spike-ms must be set together");
+	}
+	if (cfg.spikePeriodMs > 0) {
+		if (cfg.frameSleepMs == 0) {
+			throw std::invalid_argument("--spike-ms requires --frame-sleep greater than 0");
+		}
+		if (cfg.spikeFrameMs <= cfg.frameSleepMs) {
+			throw std::invalid_argument("--spike-ms must exceed --frame-sleep");
+		}
+		if (cfg.spikePeriodMs <= cfg.spikeFrameMs) {
+			throw std::invalid_argument("--spike-period-ms must exceed --spike-ms");
+		}
+	}
 	if (*frameCount > 0) {
 		cfg.frameCount = *frameCount;
 	}
@@ -63,6 +79,12 @@ BenchConfig Options::ToConfig() const
 	cfg.workload.clearsPerFrame = *clearsPerFrame;
 	cfg.workload.cpuBusyMs = *cpuBusyMs;
 	cfg.workload.gpuLoad = *gpuLoad;
+	if (*submissions > *drawCalls) {
+		throw std::invalid_argument(
+			"--submissions must not exceed --draw-calls (each submission holds at least one draw)");
+	}
+	cfg.workload.drawCalls = *drawCalls;
+	cfg.workload.submissions = *submissions;
 	cfg.describeCapabilities = (bool)describeCapabilities;
 	cfg.enableStdioControl = (bool)enableStdioControl;
 	cfg.resultJsonPath = *resultJson;

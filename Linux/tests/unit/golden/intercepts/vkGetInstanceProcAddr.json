@@ -1,0 +1,6 @@
+{
+  "core_required": true,
+  "hooks": [],
+  "name": "vkGetInstanceProcAddr",
+  "scope": "global"
+}

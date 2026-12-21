@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
 
 namespace agg = pmon::lin::agg;
@@ -73,7 +74,7 @@ TEST_CASE("frame csv uses Windows-compatible present headers", "[unit][ci]")
 	AddMinimalFrameExportCatalog_(framePackage);
 	agg::FrameRecord frame{};
 	frame.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
-	frame.associatedMetrics.emplace(msr::StreamId{99}, static_cast<std::int32_t>(60586));
+	frame.associatedMetrics.emplace(msr::StreamId{99}, (std::int32_t)60586);
 	frame.associatedMetrics.emplace(msr::StreamId{10}, 1.0);
 	frame.associatedMetrics.emplace(msr::StreamId{11}, 16.667);
 	frame.associatedMetrics.emplace(msr::StreamId{12}, 16.667);
@@ -96,14 +97,14 @@ TEST_CASE("frame csv lists monotonic presentation timestamps in order", "[unit][
 	agg::FrameRecord first{};
 	first.frameAnchorTimeMs = 0.5;
 	first.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
-	first.associatedMetrics.emplace(msr::StreamId{99}, static_cast<std::int32_t>(60586));
+	first.associatedMetrics.emplace(msr::StreamId{99}, (std::int32_t)60586);
 	first.associatedMetrics.emplace(msr::StreamId{10}, 0.0);
 	first.associatedMetrics.emplace(msr::StreamId{11}, 0.5);
 	// No msBetweenPresents: first present on a swap chain is omitted from CSV.
 	agg::FrameRecord second{};
 	second.frameAnchorTimeMs = 2.0;
 	second.frameFields.emplace(msr::StreamId{1}, 0x2000ULL);
-	second.associatedMetrics.emplace(msr::StreamId{99}, static_cast<std::int32_t>(60586));
+	second.associatedMetrics.emplace(msr::StreamId{99}, (std::int32_t)60586);
 	second.associatedMetrics.emplace(msr::StreamId{10}, 1.0);
 	second.associatedMetrics.emplace(msr::StreamId{11}, 2.0);
 	second.associatedMetrics.emplace(msr::StreamId{12}, 1.5);
@@ -165,6 +166,34 @@ TEST_CASE("frame csv omits first present row without inventing an interval", "[u
 	REQUIRE(csv.contains("16.000"));
 }
 
+TEST_CASE("frame csv keeps every record when the first recorded frame already has an interval", "[unit][ci]")
+{
+	// A swap chain whose first present landed before the recording window: the first recorded frame
+	// carries a between-presents interval, so no row is omitted and the CSV row count equals the
+	// recorded frame count (the summary frame count).
+	rpt::CaptureSegmentFramePackage framePackage{};
+	framePackage.sessionStartNs = 0;
+	AddMinimalFrameExportCatalog_(framePackage);
+	agg::FrameRecord first{};
+	first.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
+	first.associatedMetrics.emplace(msr::StreamId{10}, 2.0);
+	first.associatedMetrics.emplace(msr::StreamId{11}, 3.0);
+	first.associatedMetrics.emplace(msr::StreamId{12}, 16.0);
+	agg::FrameRecord second{};
+	second.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
+	second.associatedMetrics.emplace(msr::StreamId{10}, 3.0);
+	second.associatedMetrics.emplace(msr::StreamId{11}, 19.0);
+	second.associatedMetrics.emplace(msr::StreamId{12}, 16.0);
+	framePackage.frameRecords = {first, second};
+
+	const std::string csv = rpt::FormatFrameCsv(framePackage);
+	const auto headerEnd = csv.find('\n');
+	REQUIRE(headerEnd != std::string::npos);
+	const std::string body = csv.substr(headerEnd + 1);
+	REQUIRE(std::count(body.begin(), body.end(), '\n') == 2);
+	REQUIRE_FALSE(csv.contains(",NA\n"));
+}
+
 TEST_CASE("frame csv keeps first present row when requested", "[unit][ci]")
 {
 	rpt::CaptureSegmentFramePackage framePackage{};
@@ -190,6 +219,39 @@ TEST_CASE("frame csv keeps first present row when requested", "[unit][ci]")
 	REQUIRE(csv.contains("0x1000"));
 	REQUIRE(csv.contains(",NA\n"));
 	REQUIRE(csv.contains("16.000"));
+}
+
+TEST_CASE("frame csv row count equals the data rows the csv writes", "[unit][ci]")
+{
+	rpt::CaptureSegmentFramePackage framePackage{};
+	framePackage.sessionStartNs = 0;
+	AddMinimalFrameExportCatalog_(framePackage);
+	agg::FrameRecord first{};
+	first.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
+	first.associatedMetrics.emplace(msr::StreamId{10}, 0.0);
+	first.associatedMetrics.emplace(msr::StreamId{11}, 1.0);
+	agg::FrameRecord second{};
+	second.frameFields.emplace(msr::StreamId{1}, 0x1000ULL);
+	second.associatedMetrics.emplace(msr::StreamId{10}, 1.0);
+	second.associatedMetrics.emplace(msr::StreamId{11}, 17.0);
+	second.associatedMetrics.emplace(msr::StreamId{12}, 16.0);
+	framePackage.frameRecords = {first, second};
+
+	const auto dataRows = [](const std::string& csv) {
+		const auto headerEnd = csv.find('\n');
+		return (std::size_t)std::count(csv.begin() + (std::ptrdiff_t)headerEnd + 1, csv.end(), '\n');
+	};
+	REQUIRE(rpt::CountFrameCsvRows(framePackage) == 1);
+	REQUIRE(dataRows(rpt::FormatFrameCsv(framePackage)) == 1);
+
+	framePackage.keepFirstFrame = true;
+	REQUIRE(rpt::CountFrameCsvRows(framePackage) == 2);
+	REQUIRE(dataRows(rpt::FormatFrameCsv(framePackage)) == 2);
+
+	framePackage.keepFirstFrame = false;
+	framePackage.errorMessage = "fork failed";
+	REQUIRE(rpt::CountFrameCsvRows(framePackage) == 0);
+	REQUIRE(rpt::FormatFrameCsv(framePackage).empty());
 }
 
 TEST_CASE("frame csv includes session GPU device name column", "[unit][ci]")

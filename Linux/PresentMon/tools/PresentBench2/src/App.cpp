@@ -11,9 +11,11 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <unistd.h>
 
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <fstream>
 #include <format>
@@ -23,6 +25,79 @@
 
 namespace pmon::lin::pb2 {
 namespace {
+/// Board the quit-signal handler reports to; set only while a SignalQuitScope_ is alive.
+std::atomic<RunStatusBoard*> gQuitSignalBoard{nullptr};
+
+/// Quit-signal handler: asks the frame loop to end at its next check, so the renderer and window are destroyed in
+/// order and their teardown hooks run. Only async-signal-safe calls are made here.
+void OnQuitSignal(int)
+{
+	const int savedErrno = errno;
+	if (RunStatusBoard* board = gQuitSignalBoard.load()) {
+		board->RequestQuitFromSignal();
+	}
+	errno = savedErrno;
+}
+
+/// Installs OnQuitSignal for `signal` and keeps the disposition it replaced in `previous`. A signal the parent set
+/// to SIG_IGN stays ignored, so a background job keeps its inherited behavior. Returns true when the handler is set.
+bool InstallQuitHandler_(const int signal, struct sigaction& previous)
+{
+	if (sigaction(signal, nullptr, &previous) != 0 || previous.sa_handler == SIG_IGN) {
+		return false;
+	}
+	struct sigaction action{};
+	action.sa_handler = OnQuitSignal;
+	sigemptyset(&action.sa_mask);
+	// No SA_RESTART: a blocking wait returns EINTR, so the frame loop re-checks quit without waiting out its timeout.
+	action.sa_flags = 0;
+	return sigaction(signal, &action, nullptr) == 0;
+}
+
+/// Routes SIGTERM and SIGINT to OnQuitSignal for the lifetime of the object and restores the previous dispositions
+/// on destruction. Presentmon ends a direct-mode workload with SIGTERM; an interactive user sends SIGINT.
+class SignalQuitScope_
+{
+public:
+	/// Binds the quit signals to `board`, which must outlive this object.
+	explicit SignalQuitScope_(RunStatusBoard& board)
+	{
+		gQuitSignalBoard = &board;
+		routed_[0].signal = SIGTERM;
+		routed_[1].signal = SIGINT;
+		for (Routed_& entry : routed_) {
+			entry.installed = InstallQuitHandler_(entry.signal, entry.previous);
+		}
+	}
+
+	/// Restores the dispositions that were replaced and unbinds the board.
+	~SignalQuitScope_()
+	{
+		for (const Routed_& entry : routed_) {
+			if (entry.installed) {
+				(void)sigaction(entry.signal, &entry.previous, nullptr);
+			}
+		}
+		gQuitSignalBoard = nullptr;
+	}
+
+	SignalQuitScope_(const SignalQuitScope_&) = delete;
+	SignalQuitScope_& operator=(const SignalQuitScope_&) = delete;
+private:
+	/// One routed signal, whether this scope replaced its disposition, and the disposition it replaced.
+	struct Routed_
+	{
+		/// Signal number.
+		int signal = 0;
+		/// True when this scope installed OnQuitSignal and must restore `previous`.
+		bool installed = false;
+		/// Disposition in place before this scope.
+		struct sigaction previous{};
+	};
+	/// SIGTERM and SIGINT.
+	std::array<Routed_, 2> routed_{};
+};
+
 /// Owns the nonblocking pipe used to wake the main thread on control-channel quit.
 class QuitPipe
 {
@@ -65,6 +140,9 @@ int App::Run()
 	spdlog::info("Starting PresentBench2: wsi={} size={}x{} present_mode={} frame_interval_ms={} frames_in_flight={}",
 				 WsiName(resolvedWsi), config_.swap.width, config_.swap.height, PresentModeName(config_.swap.vkMode),
 				 config_.frameSleepMs, config_.framesInFlight);
+	if (config_.spikePeriodMs > 0) {
+		spdlog::info("Spike schedule: one {} ms frame every {} ms", config_.spikeFrameMs, config_.spikePeriodMs);
+	}
 
 	RunStatusBoard board;
 	board.Update([&](RunStatus& s) {
@@ -75,6 +153,8 @@ int App::Run()
 
 	QuitPipe quitPipe;
 	board.SetQuitWriteFd(quitPipe.GetWriteFd());
+	// Declared after the board and pipe it refers to, so it is destroyed first and restores the signal dispositions.
+	SignalQuitScope_ quitSignals(board);
 
 	ControlServer control;
 	std::optional<std::string> capabilitiesJson;

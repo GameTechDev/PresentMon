@@ -1,0 +1,7 @@
+{
+  "hook": "MutatePresentTargetComplete",
+  "subscribers": [
+    "housekeeping",
+    "inspection"
+  ]
+}

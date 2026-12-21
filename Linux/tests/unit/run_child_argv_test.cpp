@@ -164,25 +164,36 @@ TEST_CASE("run replaces and composes injected child environment", "[unit][ci][cl
 	environment.emplace_back("VK_LAYER_PATH", "/existing/layers");
 	environment.emplace_back("VK_ADD_LAYER_PATH", "/additional/layers");
 	environment.emplace_back("VK_INSTANCE_LAYERS", "VK_LAYER_EXISTING:VK_LAYER_PMON_present");
-	environment.emplace_back("PMON_EVENT_SOCKET", "@stale/socket");
+	environment.emplace_back("PMON_IPC_SOCKET", "@stale/socket");
 
 	const auto run = RunCommand(cmd, environment);
 	INFO(run.combinedOutput);
 	REQUIRE(run.exitCode == 0);
 
 	const auto libraryPaths = OutputEnvironmentValues(run.combinedOutput, "LD_LIBRARY_PATH");
-	const auto layerPaths = OutputEnvironmentValues(run.combinedOutput, "VK_LAYER_PATH");
+	const auto frameworkPaths = OutputEnvironmentValues(run.combinedOutput, "VK_LAYER_PATH");
 	const auto additionalLayerPaths = OutputEnvironmentValues(run.combinedOutput, "VK_ADD_LAYER_PATH");
 	const auto instanceLayers = OutputEnvironmentValues(run.combinedOutput, "VK_INSTANCE_LAYERS");
-	const auto eventSockets = OutputEnvironmentValues(run.combinedOutput, "PMON_EVENT_SOCKET");
+	const auto ipcSockets = OutputEnvironmentValues(run.combinedOutput, "PMON_IPC_SOCKET");
 
 	REQUIRE(libraryPaths.size() == 1);
 	REQUIRE(libraryPaths.front().ends_with(":/existing/lib"));
-	REQUIRE(layerPaths.size() == 1);
-	REQUIRE(layerPaths.front().ends_with(":/existing/layers"));
+	REQUIRE(frameworkPaths.size() == 1);
+	REQUIRE(frameworkPaths.front().ends_with(":/existing/layers"));
 	REQUIRE(additionalLayerPaths.size() == 1);
 	REQUIRE(additionalLayerPaths.front().ends_with(":/additional/layers"));
 	REQUIRE(instanceLayers == std::vector<std::string>{"VK_LAYER_PMON_present:VK_LAYER_EXISTING"});
-	REQUIRE(eventSockets.size() == 1);
-	REQUIRE(eventSockets.front() != "@stale/socket");
+	REQUIRE(ipcSockets.size() == 1);
+	REQUIRE(ipcSockets.front() != "@stale/socket");
+}
+
+TEST_CASE("run rejects graphics APIs without an installed injection runtime", "[unit][ci][cli][environment]")
+{
+	const std::vector<std::string> cmd{
+		PMON_PRESENTMON_EXE, "--duration", "0.05", "--graphics-api", "opengl", "--", "/usr/bin/true",
+	};
+	const auto run = RunCommand(cmd, FastPresentMonTestEnv());
+	INFO(run.combinedOutput);
+	REQUIRE(run.exitCode == 2);
+	REQUIRE(run.combinedOutput.contains("OpenGL injection runtime is not installed"));
 }

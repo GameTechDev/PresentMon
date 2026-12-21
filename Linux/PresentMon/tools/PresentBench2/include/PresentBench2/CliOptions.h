@@ -21,7 +21,9 @@ struct Options : public util::cli::OptionsBase<Options>
 private:
 	Group gCore_{this, "Core", "PresentBench2 core options"};
 public:
-	Option<std::string> wsi{this, "--wsi", "auto", "Window system: auto, wayland, or xcb"};
+	Option<std::string> wsi{this, "--wsi", "auto",
+							"Window system: auto (xcb when DISPLAY is set, else wayland when WAYLAND_DISPLAY is set), "
+							"wayland, or xcb"};
 	Option<uint32_t> device{this, "--device", 0u, "Zero-based Vulkan physical device index", CLI::Range(0u, 64u)};
 	Flag enableValidationLayer{this, "--enable-validation-layer", "Enable VK_LAYER_KHRONOS_validation"};
 	Option<std::string> log{this, "--log", "", "Optional log file path"};
@@ -35,6 +37,12 @@ public:
 							 CLI::Range(0.0, 86400.0)};
 	Option<uint32_t> framesInFlight{this, "--frames-in-flight", 2u, "GPU frames in flight (1 = serialized)",
 									CLI::Range(1u, 4u)};
+	Option<uint32_t> spikePeriodMs{this, "--spike-period-ms", 0u,
+								   "Insert one spike frame every N ms (0 = off; needs --spike-ms)",
+								   CLI::Range(0u, 60000u)};
+	Option<uint32_t> spikeFrameMs{this, "--spike-ms", 0u,
+								  "Frame interval of each spike frame in ms (0 = off; needs --spike-period-ms)",
+								  CLI::Range(0u, 60000u)};
 private:
 	Group gSwap_{this, "Swapchain", "Swapchain options"};
 public:
@@ -51,6 +59,12 @@ public:
 							   CLI::Range(0u, 1000u)};
 	Option<uint32_t> gpuLoad{this, "--gpu-load", 0u, "Fragment shader busy-loop iterations",
 							 CLI::Range(0u, 100000000u)};
+	Option<uint32_t> drawCalls{this, "--draw-calls", 1u,
+							   "Cube draw calls per frame (more than 1 spreads the cubes across the view frustum)",
+							   CLI::Range(1u, 4096u)};
+	Option<uint32_t> submissions{this, "--submissions", 1u,
+								 "Queue submissions per frame, one command buffer each (must not exceed --draw-calls)",
+								 CLI::Range(1u, 256u)};
 private:
 	Group gControl_{this, "Control", "Control and output options"};
 public:

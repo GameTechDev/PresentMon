@@ -6,6 +6,7 @@
 #include <Session/SessionRun.h>
 
 #include <poll.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -145,6 +146,11 @@ namespace cap {
 				_exit(127);
 			}
 		}
+		// The signal mask is inherited across exec; the parent blocks SIGHUP/SIGUSR1 for its own signalfd handling,
+		// and the workload must start with every signal deliverable.
+		sigset_t noSignals{};
+		(void)sigemptyset(&noSignals);
+		(void)sigprocmask(SIG_SETMASK, &noSignals, nullptr);
 		auto envBlock = BuildEnvironBlock(extraEnv);
 		auto envPtrs = EnvironPointers(envBlock);
 		auto argvPtrs = BuildArgv(execArgv);
@@ -163,15 +169,6 @@ std::string ResolveExecutableDirectory()
 	}
 	const fs::path dir = fs::path(*exe).parent_path();
 	return dir.string();
-}
-
-std::string ResolveDefaultLayerDirectory()
-{
-	const std::string exeDir = ResolveExecutableDirectory();
-	if (exeDir.empty()) {
-		return {};
-	}
-	return (fs::path(exeDir) / "vklayer").string();
 }
 
 std::string ResolveAbsoluteDirectory(const std::string& path)

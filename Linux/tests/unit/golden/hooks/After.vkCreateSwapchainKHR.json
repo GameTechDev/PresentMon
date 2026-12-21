@@ -1,0 +1,8 @@
+{
+  "hook": "After:vkCreateSwapchainKHR",
+  "subscribers": [
+    "present",
+    "overlay",
+    "inspection"
+  ]
+}

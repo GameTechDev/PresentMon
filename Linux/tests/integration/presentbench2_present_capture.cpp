@@ -5,10 +5,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_message.hpp>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -81,6 +83,27 @@ private:
 	return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 }
 
+/// Parses and returns the last segment.ipc event from a recorder JSONL log.
+[[nodiscard]] std::optional<nlohmann::json> ParseLastSegmentIpcEvent_(const std::filesystem::path& path)
+{
+	std::ifstream file(path);
+	if (!file) {
+		return std::nullopt;
+	}
+
+	std::optional<nlohmann::json> lastEvent;
+	for (std::string line; std::getline(file, line);) {
+		if (line.empty()) {
+			continue;
+		}
+		auto event = nlohmann::json::parse(line);
+		if (event.value("event", std::string{}) == "segment.ipc") {
+			lastEvent = std::move(event);
+		}
+	}
+	return lastEvent;
+}
+
 /// Extracts an unescaped string value from PresentBench2's flat result JSON.
 [[nodiscard]] std::optional<std::string> ParseJsonStringField(const std::string& json, const std::string& key)
 {
@@ -118,11 +141,16 @@ TEST_CASE("presentbench2 wayland present capture end-to-end", "[integration][pre
 	const std::filesystem::path vklayerDir = std::filesystem::path(PMON_PRESENTMON_EXE).parent_path() / "vklayer";
 	REQUIRE(std::filesystem::exists(vklayerDir / "libpmon_vulkan_layer.so"));
 	const auto outputStem = PrepareCaptureStem("wayland");
+	const ScopedFileRemoval recorderLog(outputStem.string() + "_recorder.jsonl");
 
 	const std::vector<std::string> cmd{
 		PMON_PRESENTMON_EXE,
 		"--duration",
 		kBasicCaptureDurationSeconds,
+		"--log",
+		recorderLog.GetPath().string(),
+		"--log-format",
+		"jsonl",
 		"--outname",
 		outputStem.string(),
 		"--",
@@ -148,6 +176,15 @@ TEST_CASE("presentbench2 wayland present capture end-to-end", "[integration][pre
 	REQUIRE_FALSE(ec);
 	REQUIRE(std::filesystem::exists(resolvedFrames));
 	REQUIRE(EveryFrameCsvColumnHasSample(resolvedFrames));
+
+	const auto ipcEvent = ParseLastSegmentIpcEvent_(recorderLog.GetPath());
+	REQUIRE(ipcEvent.has_value());
+	// compare-captures.py trusts only the event severity, so a healthy capture must report info.
+	REQUIRE(ipcEvent->at("severity") == "info");
+	const auto& ipcFields = ipcEvent->at("fields");
+	REQUIRE(ipcFields.at("frame_connections") >= 1);
+	REQUIRE(ipcFields.at("layer_reported_drops") == 0);
+	REQUIRE(ipcFields.at("sequence_gaps") == 0);
 }
 
 TEST_CASE("presentbench2 xcb present capture end-to-end", "[integration][presentbench2][xcb]")
@@ -157,11 +194,16 @@ TEST_CASE("presentbench2 xcb present capture end-to-end", "[integration][present
 	}
 	REQUIRE(std::filesystem::exists(PresentBench2Binary()));
 	const auto outputStem = PrepareCaptureStem("xcb");
+	const ScopedFileRemoval recorderLog(outputStem.string() + "_recorder.jsonl");
 
 	const std::vector<std::string> cmd{
 		PMON_PRESENTMON_EXE,
 		"--duration",
 		kBasicCaptureDurationSeconds,
+		"--log",
+		recorderLog.GetPath().string(),
+		"--log-format",
+		"jsonl",
 		"--outname",
 		outputStem.string(),
 		"--",
@@ -184,7 +226,61 @@ TEST_CASE("presentbench2 xcb present capture end-to-end", "[integration][present
 	const std::filesystem::path expectedFrames = outputStem.string() + "_frames.csv";
 	REQUIRE(std::filesystem::exists(expectedFrames));
 	REQUIRE(EveryFrameCsvColumnHasSample(expectedFrames));
+
+	const auto ipcEvent = ParseLastSegmentIpcEvent_(recorderLog.GetPath());
+	REQUIRE(ipcEvent.has_value());
+	// compare-captures.py trusts only the event severity, so a healthy capture must report info.
+	REQUIRE(ipcEvent->at("severity") == "info");
+	const auto& ipcFields = ipcEvent->at("fields");
+	REQUIRE(ipcFields.at("frame_connections") >= 1);
+	REQUIRE(ipcFields.at("layer_reported_drops") == 0);
+	REQUIRE(ipcFields.at("sequence_gaps") == 0);
 }
+
+#ifdef PMON_MISMATCH_LAYER_DIR
+TEST_CASE("presentbench2 with an injection runtime from another build is rejected with a clear cause",
+		  "[integration][presentbench2][ipc]")
+{
+	REQUIRE(HasGraphicalSession());
+	REQUIRE(std::filesystem::exists(PresentBench2Binary()));
+	const std::filesystem::path mismatchDir(PMON_MISMATCH_LAYER_DIR);
+	REQUIRE(std::filesystem::exists(mismatchDir / "libpmon_vulkan_layer.so"));
+	const auto outputStem = PrepareCaptureStem("build-mismatch");
+	const ScopedFileRemoval frameworkLog(outputStem.string() + "_framework.log");
+
+	const std::vector<std::string> cmd{
+		PMON_PRESENTMON_EXE,
+		"--duration",
+		"2",
+		"--framework-path",
+		mismatchDir.string(),
+		"--framework-log",
+		frameworkLog.GetPath().string(),
+		"--outname",
+		outputStem.string(),
+		"--",
+		PresentBench2Binary().string(),
+		"--wsi",
+		"auto",
+		"--frame-sleep",
+		"8",
+		"--duration-s",
+		"3",
+	};
+	const auto run = RunCaptureCommand(cmd);
+	INFO(run.combinedOutput);
+	REQUIRE(run.exitCode == 1);
+	REQUIRE(run.combinedOutput.find("status=build_mismatch") != std::string::npos);
+	REQUIRE(run.combinedOutput.find("graphics runtime connection(s) from another build") != std::string::npos);
+	REQUIRE(run.combinedOutput.find("SIGTERM supervisor") == std::string::npos);
+
+	const auto frameworkText = ReadTextFile(frameworkLog.GetPath());
+	REQUIRE(frameworkText.has_value());
+	INFO(*frameworkText);
+	REQUIRE(frameworkText->find("recorder rejected the frame channel (build_mismatch)") != std::string::npos);
+	REQUIRE(frameworkText->find("frame channel rejected") != std::string::npos);
+}
+#endif
 
 TEST_CASE("presentbench2 csv row count matches summary frames", "[integration][presentbench2]")
 {
@@ -217,14 +313,19 @@ TEST_CASE("presentbench2 csv row count matches summary frames", "[integration][p
 
 	const std::filesystem::path expectedFrames = outputStem.string() + "_frames.csv";
 	REQUIRE(std::filesystem::exists(expectedFrames));
-	// CSV may omit the first present for the swapchain because no frame interval exists yet.
+	// The summary frame count is the CSV row count: rows without a between-presents interval (a swap
+	// chain's first present inside the recording window) are omitted from both.
 	const std::size_t csvRows = CountCsvDataRows(expectedFrames);
-	REQUIRE((csvRows == *frames || csvRows + 1 == *frames));
+	REQUIRE(csvRows == *frames);
 }
 
-TEST_CASE("presentbench2 frame pacing near target interval", "[integration][presentbench2][pacing]")
+// XCB/Xwayland advertises immediate. Wayland auto on Mutter does not, and
+// PresentBench2 then falls back to FIFO, which this assertion will not score.
+TEST_CASE("presentbench2 frame pacing near target interval", "[integration][presentbench2][pacing][xcb]")
 {
-	REQUIRE(HasGraphicalSession());
+	if (!HasXcbSession()) {
+		SKIP("DISPLAY is unavailable");
+	}
 	REQUIRE(std::filesystem::exists(PresentBench2Binary()));
 	const auto outputStem = PrepareCaptureStem("pacing");
 	const ScopedFileRemoval resultFile(outputStem.string() + ".json");
@@ -236,7 +337,7 @@ TEST_CASE("presentbench2 frame pacing near target interval", "[integration][pres
 		"--",
 		PresentBench2Binary().string(),
 		"--wsi",
-		"auto",
+		"xcb",
 		"--frame-count",
 		"120",
 		"--frame-sleep",
@@ -320,6 +421,181 @@ TEST_CASE("presentbench2 telemetry gpu load in frame csv", "[integration][presen
 	REQUIRE(stats.maxGpuMemoryTotalBytes > 1024ULL * 1024 * 1024);
 	REQUIRE(stats.gpuCoreClockRows > kMinFrameCsvGpuMetricRows);
 	REQUIRE(stats.maxGpuCoreClockMhz > 500.0);
+}
+
+TEST_CASE("presentbench2 overlay draws in-process and receives recorder telemetry",
+		  "[integration][presentbench2][wayland][overlay]")
+{
+	REQUIRE(HasGraphicalSession());
+	REQUIRE(std::filesystem::exists(PresentBench2Binary()));
+	const auto outputStem = PrepareCaptureStem("overlay");
+	const std::string frameworkLogPath = outputStem.string() + "_framework.log";
+	std::error_code ec;
+	std::filesystem::remove(frameworkLogPath, ec);
+
+	const std::vector<std::string> cmd{
+		PMON_PRESENTMON_EXE,
+		"--overlay",
+		"--duration",
+		kBasicCaptureDurationSeconds,
+		"--framework-log",
+		frameworkLogPath,
+		"--outname",
+		outputStem.string(),
+		"--",
+		PresentBench2Binary().string(),
+		"--wsi",
+		"wayland",
+		"--frame-sleep",
+		"8",
+		"--vk-mode",
+		"fifo",
+		"--gpu-load",
+		"50000",
+	};
+	const auto run = RunCaptureCommand(cmd);
+	INFO(run.combinedOutput);
+	REQUIRE(run.exitCode == 0);
+
+	// Measurement is unaffected by the overlay feature sharing the layer.
+	const auto frames = ParseUint64Field(run.combinedOutput, "frames:");
+	REQUIRE(frames.has_value());
+	REQUIRE(*frames > kMinSummaryFrames);
+	const std::filesystem::path expectedFrames = outputStem.string() + "_frames.csv";
+	REQUIRE(std::filesystem::exists(expectedFrames));
+	REQUIRE(EveryFrameCsvColumnHasSample(expectedFrames));
+
+	// Recorder side: overlay recorder bound streams and delivered series points to the presenter.
+	REQUIRE(run.combinedOutput.find("overlay recorder: ") != std::string::npos);
+	REQUIRE(run.combinedOutput.find("overlay channel: first series points delivered to pid=") != std::string::npos);
+
+	// Layer side: renderer built for the swapchain, frames drawn, series received; no failure path taken.
+	std::ifstream frameworkLogFile(frameworkLogPath);
+	REQUIRE(frameworkLogFile);
+	const std::string frameworkLog((std::istreambuf_iterator<char>(frameworkLogFile)),
+								   std::istreambuf_iterator<char>());
+	INFO(frameworkLog);
+	REQUIRE(frameworkLog.find("module 'overlay' enabled") != std::string::npos);
+	REQUIRE(frameworkLog.find("overlay: selected as the locked presenter") != std::string::npos);
+	REQUIRE(frameworkLog.find("overlay initialized (swapchain=") != std::string::npos);
+	REQUIRE(frameworkLog.find("overlay: first frame drawn") != std::string::npos);
+	REQUIRE(frameworkLog.find("overlay channel series points received") != std::string::npos);
+	REQUIRE(frameworkLog.find("overlay disabled") == std::string::npos);
+	REQUIRE(frameworkLog.find("VK_ERROR") == std::string::npos);
+}
+
+TEST_CASE("presentbench2 overlay draws only in the locked presenter; snapshot and dump capture it",
+		  "[integration][presentbench2][wayland][overlay][agent]")
+{
+	REQUIRE(HasGraphicalSession());
+	REQUIRE(std::filesystem::exists(PresentBench2Binary()));
+	const auto outputStem = PrepareCaptureStem("overlay-locked-only");
+	const std::string frameworkLogPath = outputStem.string() + "_framework.log";
+	const ScopedFileRemoval recorderLog(outputStem.string() + "_recorder.jsonl");
+	const std::filesystem::path bundleDir = outputStem.string() + "_dump";
+	const std::filesystem::path snapshotDir = outputStem.string() + "_snapshot";
+	std::error_code ec;
+	std::filesystem::remove(frameworkLogPath, ec);
+	std::filesystem::remove_all(bundleDir, ec);
+	std::filesystem::remove_all(snapshotDir, ec);
+
+	// Two presenters under one capture: the first locks; the second loads the layer and the overlay feature
+	// but must never be selected. Each instance stops itself so neither outlives the capture. While both run,
+	// `presentmon snapshot` (composed image) and `presentmon dump -a` (every section) capture the locked presenter.
+	const std::string pb2 = ShellQuote(PresentBench2Binary().string()) +
+							" --wsi wayland --width 480 --height 320 --frame-sleep 8 --vk-mode fifo";
+	const std::string presentmon = ShellQuote(PMON_PRESENTMON_EXE);
+	// Trailing slashes make --outname directories, so the file names carry no prefix. Discovery finds the one capture.
+	const std::string snapshot = presentmon + " snapshot --outname " + ShellQuote(snapshotDir.string() + "/");
+	const std::string dump = presentmon + " dump -a --outname " + ShellQuote(bundleDir.string() + "/");
+	const std::string script =
+		pb2 + " --duration-s 10 & sleep 2; " + pb2 + " --duration-s 6 & sleep 3; " + snapshot + "; " + dump + "; wait";
+	const std::vector<std::string> cmd{
+		PMON_PRESENTMON_EXE,
+		"--overlay",
+		"--agent-mode",
+		"--framework-log",
+		frameworkLogPath,
+		"--log",
+		recorderLog.GetPath().string(),
+		"--log-format",
+		"jsonl",
+		"--outname",
+		outputStem.string(),
+		"--",
+		"/bin/sh",
+		"-c",
+		script,
+	};
+	const auto run = RunCaptureCommand(cmd);
+	INFO(run.combinedOutput);
+	REQUIRE(run.exitCode == 0);
+	REQUIRE(run.combinedOutput.find("snapshot ") != std::string::npos);
+	REQUIRE_FALSE(std::filesystem::exists(outputStem.string() + "_remote.json"));
+
+	std::ifstream recorderLogFile(recorderLog.GetPath());
+	REQUIRE(recorderLogFile);
+	const std::string recorderLogText((std::istreambuf_iterator<char>(recorderLogFile)),
+									  std::istreambuf_iterator<char>());
+	REQUIRE(recorderLogText.find("overlay channel: first series points delivered to pid=") != std::string::npos);
+
+	std::ifstream frameworkLogFile(frameworkLogPath);
+	REQUIRE(frameworkLogFile);
+	const std::string frameworkLog((std::istreambuf_iterator<char>(frameworkLogFile)),
+								   std::istreambuf_iterator<char>());
+	INFO(frameworkLog);
+	const auto count = [&](const std::string& needle) {
+		std::size_t hits = 0;
+		for (std::size_t pos = frameworkLog.find(needle); pos != std::string::npos;
+			 pos = frameworkLog.find(needle, pos + 1)) {
+			++hits;
+		}
+		return hits;
+	};
+	REQUIRE(count("PresentMon Vulkan layer loaded") == 2);
+	REQUIRE(count("module 'overlay' enabled") == 2);
+	REQUIRE(count("overlay channel connected") == 2);
+	REQUIRE(count("overlay: selected as the locked presenter") == 1);
+	REQUIRE(count("overlay initialized (swapchain=") == 1);
+	REQUIRE(count("overlay: first frame drawn") == 1);
+	REQUIRE(count("overlay disabled") == 0);
+
+	const auto ipcEvent = ParseLastSegmentIpcEvent_(recorderLog.GetPath());
+	REQUIRE(ipcEvent.has_value());
+	REQUIRE(ipcEvent->at("severity") == "info");
+	const auto& ipcFields = ipcEvent->at("fields");
+	REQUIRE(ipcFields.at("frame_connections") == 2);
+	REQUIRE(ipcFields.at("overlay_connections") == 2);
+	REQUIRE(ipcFields.at("locks") == 1);
+	REQUIRE(ipcFields.at("peer_rejected") == 0);
+	REQUIRE(ipcFields.at("rejected_protocol") == 0);
+	REQUIRE(ipcFields.at("rejected_build") == 0);
+	REQUIRE(ipcFields.at("rejected_channel") == 0);
+	REQUIRE(ipcFields.at("protocol_errors") == 0);
+	REQUIRE(ipcFields.at("layer_reported_drops") == 0);
+	REQUIRE(ipcFields.at("sequence_gaps") == 0);
+	const auto& framePids = ipcFields.at("frame_pids");
+	REQUIRE(framePids.size() == 2);
+	for (const auto& framePid : framePids) {
+		REQUIRE(framePid.at("presents_ingested") > 0);
+	}
+
+	// The snapshot is the composed image alone, with no manifest.
+	CHECK(std::filesystem::exists(snapshotDir / "composed.png"));
+	CHECK_FALSE(std::filesystem::exists(snapshotDir / "manifest.json"));
+
+	const auto manifestText = ReadTextFile(bundleDir / "manifest.json");
+	REQUIRE(manifestText.has_value());
+	const nlohmann::json manifest = nlohmann::json::parse(*manifestText);
+	CHECK(manifest["schema"] == "pmon.dump");
+	CHECK(manifest["partial_failures"] == nlohmann::json::array());
+	CHECK(std::filesystem::exists(bundleDir / "ui-tree.json"));
+	CHECK(std::filesystem::exists(bundleDir / "metrics.json"));
+	CHECK(std::filesystem::exists(bundleDir / "swapchain.png"));
+	CHECK(std::filesystem::exists(bundleDir / "overlay.png"));
+	CHECK(std::filesystem::exists(bundleDir / "composed.png"));
+	std::filesystem::remove_all(bundleDir, ec);
+	std::filesystem::remove_all(snapshotDir, ec);
 }
 
 TEST_CASE("presentbench2 writes completed result JSON", "[integration][presentbench2][result-json]")

@@ -16,7 +16,6 @@
 #include <signal.h>
 #include <spdlog/spdlog.h>
 #include <sys/types.h>
-#include <sys/wait.h>
 
 #include <chrono>
 #include <optional>
@@ -25,6 +24,7 @@
 #include <thread>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace util = pmon::lin::util;
 
@@ -83,38 +83,62 @@ void SleepMs(const int ms)
 }
 } // namespace
 
-CaptureSessionWorkload::CaptureSessionWorkload(pmon::lin::vkp::VulkanCaptureHost& captureHost,
+CaptureSessionWorkload::CaptureSessionWorkload(SessionIpcListener& sessionIpcListener,
 											   const SessionLoadout& loadoutPlan, const CaptureSessionConfig& config,
 											   cap::SessionControlWaiter& control)
-	: captureHost_(captureHost)
+	: sessionIpcListener_(sessionIpcListener)
 	, loadoutPlan_(loadoutPlan)
 	, config_(config)
 	, control_(control)
+	, overlay_(sessionIpcListener.Overlay())
 	, frameExportColumns_(loadoutPlan.frameExportColumns)
 	, sessionGpuId_(loadoutPlan.sessionGpuId)
-{}
+	, ipcBaseline_(CaptureSegmentIpcCounters(sessionIpcListener.ReactorSnapshot(), sessionIpcListener.Frame().Stats()))
+{
+	// The first interval starts here, so its backlog peak must not include earlier traffic.
+	sessionIpcListener_.ResetQueuedBytePeaks();
+}
+
+SegmentIpcEvent CaptureSessionWorkload::CloseIpcInterval(const std::optional<unsigned> segmentIndex,
+														 const std::size_t framesWritten, const double wallSeconds)
+{
+	// One snapshot feeds both the event and the next baseline so no change falls between intervals.
+	const ipc::RecorderReactorSnapshot reactor = sessionIpcListener_.ReactorSnapshot();
+	const msr::present::FrameChannelStats frame = sessionIpcListener_.Frame().Stats();
+	std::optional<SegmentOverlayStats> overlayStats;
+	if (const ovl::OverlayRecorder* overlay = sessionIpcListener_.Overlay()) {
+		const ovl::OverlayChannelStats stats = overlay->Stats();
+		overlayStats = SegmentOverlayStats{.connections = stats.connections, .presenterPid = stats.presenterPid};
+	}
+	SegmentIpcEvent event = BuildSegmentIpcEvent(
+		SegmentIpcContext{
+			.segmentIndex = segmentIndex,
+			.framesWritten = framesWritten,
+			.wallSeconds = wallSeconds,
+			.lockedPid = LockedPresenterPid(),
+		},
+		reactor, frame, overlayStats, ipcBaseline_);
+	ipcBaseline_ = CaptureSegmentIpcCounters(reactor, frame);
+	sessionIpcListener_.ResetQueuedBytePeaks();
+	return event;
+}
 
 void CaptureSessionWorkload::SetEpisodeCaptureControllers(const std::span<ICaptureController* const> controllers)
 {
 	episodeControllers_ = controllers;
 }
 
-void CaptureSessionWorkload::EnablePresentBasedWorkloadLockWithBlocklist()
-{
-	captureHost_.SetPresentBasedWorkloadLock(true);
-}
-
 void CaptureSessionWorkload::EnsureMeasurementCoordinator_()
 {
 	if (!coordinator_) {
-		coordinator_ = msr::StreamCoordinator::CreateWithCoreProviders(&captureHost_);
+		coordinator_ = msr::StreamCoordinator::CreateWithCoreProviders(&sessionIpcListener_.Frame());
 	}
 }
 
 void CaptureSessionWorkload::MaterializeLockedWorkloadStaticExports_()
 {
 	EnsureMeasurementCoordinator_();
-	if (const std::optional<int> lockedPid = captureHost_.LockedPresenterPid()) {
+	if (const std::optional<int> lockedPid = sessionIpcListener_.Frame().LockedPresenterPid()) {
 		coordinator_->MaterializeWorkloadStaticStreams(*lockedPid);
 	}
 	const msr::StreamCatalog catalog = coordinator_->GetStreamCatalog();
@@ -154,6 +178,35 @@ void CaptureSessionWorkload::ApplyLoadoutSubscriptions(CaptureSessionSegment& se
 	}
 	segment.BindStreamCatalog(streamIdToCatalogId_, std::move(streamIdToAggregationBinding),
 							  std::move(streamIdToValueFormat));
+	if (overlay_ != nullptr) {
+		// Synthetic loadout entries for the overlay's streams; device scope follows the session loadout.
+		std::vector<SessionLoadout::Entry> overlayLoadout;
+		for (const std::string& catalogId : overlay_->RequiredStreams()) {
+			SessionLoadout::Entry entry{
+				.catalogId = catalogId, .periodNs = std::nullopt, .logicalDeviceId = std::nullopt};
+			for (const SessionLoadout::Entry& planned : loadoutPlan_.loadout) {
+				if (planned.catalogId == catalogId) {
+					entry.periodNs = planned.periodNs;
+					entry.logicalDeviceId = planned.logicalDeviceId;
+					break;
+				}
+			}
+			overlayLoadout.push_back(std::move(entry));
+		}
+		std::unordered_map<std::uint32_t, std::string> overlayStreams;
+		AppendSubscriptionsFromLoadout(*coordinator_, overlay_->Sink(), overlayLoadout, catalog, overlayStreams);
+		std::unordered_map<std::string, msr::StreamId> catalogToStream;
+		std::unordered_map<std::uint32_t, msr::StreamAggregationBinding> overlayBindings;
+		for (const auto& entry : overlayStreams) {
+			catalogToStream.emplace(entry.second, msr::StreamId{entry.first});
+			if (const std::optional<msr::StreamResolvedDescriptor> resolved =
+					coordinator_->DescribeStream(msr::StreamId{entry.first})) {
+				overlayBindings.emplace(entry.first, resolved->aggregationBinding);
+			}
+		}
+		overlay_->ResolveStreams(catalogToStream, overlayBindings);
+		spdlog::info("overlay recorder: {} of {} stream(s) bound", overlayStreams.size(), overlayLoadout.size());
+	}
 	workloadSubscriptionsActive_ = true;
 	spdlog::info("capture workload: subscriptions active ({} stream(s))", streamIdToCatalogId_.size());
 }
@@ -165,8 +218,11 @@ void CaptureSessionWorkload::Teardown()
 	workloadSubscriptionsActive_ = false;
 	// Drop coordinator (poll scheduler + subscription routes) before segment sinks are destroyed.
 	coordinator_.reset();
+	if (overlay_ != nullptr) {
+		overlay_->SetPresenterPid(0);
+	}
 	measurementSegment_.reset();
-	captureHost_.ClearWorkloadLock();
+	sessionIpcListener_.Frame().Arbiter().Clear();
 }
 
 void CaptureSessionWorkload::ResetForNextGame()
@@ -209,9 +265,21 @@ const std::optional<LockedWorkloadIdentity>& CaptureSessionWorkload::LockedWorkl
 	return lockedIdentitySnapshot_;
 }
 
-std::optional<int> CaptureSessionWorkload::LockedPresenterPid() const { return captureHost_.LockedPresenterPid(); }
+std::optional<int> CaptureSessionWorkload::LockedPresenterPid() const
+{
+	return sessionIpcListener_.Frame().LockedPresenterPid();
+}
 
 std::optional<int> CaptureSessionWorkload::PresentingWorkloadPid() const { return WorkloadPidFromStaticQuery_(*this); }
+
+void CaptureSessionWorkload::WithPresentIngestPaused(const std::function<void()>& body)
+{
+	if (!coordinator_) {
+		body();
+		return;
+	}
+	coordinator_->WithPresentIngestPaused(body);
+}
 
 std::optional<msr::StreamPayload> CaptureSessionWorkload::QueryStaticStream(
 	const std::string_view catalogId, const std::optional<msr::LogicalDeviceId> logicalDeviceId) const
@@ -282,7 +350,6 @@ CaptureWorkloadEpisodeOutcome CaptureSessionWorkload::RunEpisode(const pid_t sup
 	// Episodes track the presenting workload. The spawn/supervisor child (Proton, `steam`, …) may outlive the game;
 	// only Steam `--steam` keeps that launcher across episodes. Supervisor exit still ends an episode when the
 	// wrapper dies (spawn failure or launcher crash).
-	const bool endEpisodeOnSupervisorExit = true;
 	const bool killSupervisorOnTimedLimit = !multi && !toggleSegments;
 	const bool autokillWorkloadAfterEpisode = multi;
 	const bool limitTimed = UsesTimedLimit_(runOptions);
@@ -345,11 +412,9 @@ CaptureWorkloadEpisodeOutcome CaptureSessionWorkload::RunEpisode(const pid_t sup
 	};
 
 	// Wrapper may exit before subscriptions if spawn fails or argv is wrong.
-	if (endEpisodeOnSupervisorExit) {
-		if (control_.PollSupervisorExit() == cap::CaptureControlEvent::SupervisorExit) {
-			outcome.supervisorExitCode = control_.SupervisorExitCode();
-			return outcome;
-		}
+	if (control_.PollSupervisorExit() == cap::CaptureControlEvent::SupervisorExit) {
+		outcome.supervisorExitCode = control_.SupervisorExitCode();
+		return outcome;
 	}
 	// Wires stream coordinator routes into segment frame/summary sinks (once per workload lifetime).
 	ApplyLoadoutSubscriptions(segment);
@@ -388,6 +453,9 @@ CaptureWorkloadEpisodeOutcome CaptureSessionWorkload::RunEpisode(const pid_t sup
 		}
 		if (keepRunning) {
 			const std::optional<int> workloadPid = WorkloadPidFromStaticQuery_(*this);
+			if (overlay_ != nullptr && workloadPid && *workloadPid > 0) {
+				overlay_->SetPresenterPid((uint32_t)*workloadPid);
+			}
 			if (cap::KnownPresenterProcessExited(workloadPid)) {
 				stopReason = StopReason_::PresenterExit;
 				keepRunning = false;
@@ -405,14 +473,9 @@ CaptureWorkloadEpisodeOutcome CaptureSessionWorkload::RunEpisode(const pid_t sup
 			spdlog::info("capture stop time reached; stopping presenter pid={}", *workloadPid);
 			AutokillPresentWorkload(*workloadPid, supervisorPid);
 		} else if (supervisorRunning) {
-			spdlog::info("capture stop time reached; stopping supervisor pid={}", supervisorPid);
-			kill(supervisorPid, SIGTERM);
-			int status = 0;
-			waitpid(supervisorPid, &status, 0);
-			if (WIFEXITED(status)) {
-				outcome.supervisorExitCode = WEXITSTATUS(status);
-			} else if (WIFSIGNALED(status)) {
-				outcome.supervisorExitCode = 128 + WTERMSIG(status);
+			spdlog::info("capture stop time reached; no presenter pid, ending supervisor pid={}", supervisorPid);
+			if (const std::optional<int> exitCode = cap::TerminateSupervisorIfRunning(supervisorPid)) {
+				outcome.supervisorExitCode = exitCode;
 			}
 		}
 	}

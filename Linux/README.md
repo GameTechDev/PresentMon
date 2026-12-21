@@ -43,7 +43,7 @@ During capture, optional polled system/GPU metrics are sampled on a ~100 ms cade
 
 ## Run capture
 
-Spawn a child with the layer enabled. By default the Vulkan layer lives in **`vklayer/`** next to the **`presentmon`** executable (`vklayer/libpmon_vulkan_layer.so` and `vklayer/VkLayer_PresentMon.json`). Override with **`--layer-path`** if needed.
+Spawn a child with the layer enabled. By default the Vulkan layer lives in **`vklayer/`** next to the **`presentmon`** executable (`vklayer/libpmon_vulkan_layer.so` and `vklayer/VkLayer_PresentMon.json`). Override with **`--framework-path`** if needed.
 
 By default the monitor runs until the child process exits. Use **`--duration`** to stop the child after a timeout (SIGTERM). On single-segment captures (default and timed modes, not hotkey/signal toggle), PresentMon also sends SIGTERM to the **presenting process** reported by the Vulkan layer when the session ends; use **`--no-autokill`** to leave that process running after `presentmon` exits.
 
@@ -68,7 +68,7 @@ Quit the Steam client if one is already running (or let **`presentmon --steam`**
 presentmon --steam --summary --outname ./steam-session
 ```
 
-PresentMon refuses to start if a **`steam`** client is already running (error in log). It launches **`steam`** with the same Vulkan layer environment as spawn mode (`VK_LAYER_PATH`, `VK_INSTANCE_LAYERS`, `PMON_EVENT_SOCKET`, `PMON=1`, …). Launch **native and Proton** titles from the Steam UI or with **`steam -applaunch <AppId>`** in another terminal—Steam sets Proton/sniper/compat for the game; **no extra `STEAM_COMPAT_*` or `SteamAppId` exports on the `presentmon` command line**. Each title is locked on the **first qualifying present**, then captured using the same timing/toggle flags as spawn mode (**`--delay` / `--stop` / `--duration`** anchor at lock-on). When a game exits, outputs are written under the **`--outname`** directory; PresentMon waits for the next title.
+PresentMon refuses to start if a **`steam`** client is already running (error in log). It launches **`steam`** with the same Vulkan layer environment as spawn mode (`VK_LAYER_PATH`, `VK_INSTANCE_LAYERS`, `PMON_IPC_SOCKET`, …). Launch **native and Proton** titles from the Steam UI or with **`steam -applaunch <AppId>`** in another terminal—Steam sets Proton/sniper/compat for the game; **no extra `STEAM_COMPAT_*` or `SteamAppId` exports on the `presentmon` command line**. Each title is locked on the **first qualifying present**, then captured using the same timing/toggle flags as spawn mode (**`--delay` / `--stop` / `--duration`** anchor at lock-on). When a game exits, outputs are written under the **`--outname`** directory; PresentMon waits for the next title.
 
 **Signals** (send to the **`presentmon`** pid):
 
@@ -82,7 +82,7 @@ PresentMon refuses to start if a **`steam`** client is already running (error in
 
 The default layer directory is **`<presentmon-exe-dir>/vklayer`** (only the layer **`.so`** and manifest—no extra build artifacts).
 
-Run from a logged-in graphical session (`DISPLAY` or `WAYLAND_DISPLAY` set). Relative **`--layer-path`** values are resolved to absolute paths before the child starts so a child **`chdir`** does not break layer loading. When `./GravityMark/bin/GravityMark.x64` is the child, the monitor sets the working directory to `GravityMark/bin` automatically (override with **`--child-cwd`**).
+Run from a logged-in graphical session (`DISPLAY` or `WAYLAND_DISPLAY` set). Relative **`--framework-path`** values are resolved to absolute paths before the child starts so a child **`chdir`** does not break layer loading. When `./GravityMark/bin/GravityMark.x64` is the child, the monitor sets the working directory to `GravityMark/bin` automatically (override with **`--child-cwd`**).
 
 Do not use **`steam -applaunch <AppId>`** as the **`--` child** when the Steam client is already running on the seat—it often exits immediately with no presents. Use **`--steam`** and applaunch separately instead.
 
@@ -123,6 +123,8 @@ Manual **`steam-launch-wrapper`** / **`reaper`** spawn chains after **`--`** are
 - Every capture writes `<prefix>_frames.csv`.
 - **`--summary`**: also `<prefix>_summary.txt`.
 - Override prefix with **`--outname ~/Desktop/my-run`**.
+
+**`--overlay`** (preview) also draws a translucent frametime / GPU / CPU utilization and temperature panel inside the Vulkan target; see [USER_GUIDE.md](docs/USER_GUIDE.md#performance-overlay---overlay--preview).
 
 ## Telemetry prerequisites
 

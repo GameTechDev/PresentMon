@@ -1,0 +1,13 @@
+{
+  "core_required": false,
+  "hooks": [
+    "MutatePresentTargetComplete",
+    "MutatePresentAugment",
+    "MutatePresentRenderAugmentation",
+    "MutatePresentComposed",
+    "Before:vkQueuePresentKHR",
+    "After:vkQueuePresentKHR"
+  ],
+  "name": "vkGetDeviceQueue",
+  "scope": "device"
+}

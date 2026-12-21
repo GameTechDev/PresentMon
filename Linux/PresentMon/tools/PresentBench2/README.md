@@ -29,10 +29,11 @@ python3 scripts/generate-presentbench2-spirv.py
 
 | Area | Examples |
 |------|----------|
-| WSI | `--wsi auto\|wayland\|xcb` (auto prefers Wayland when `WAYLAND_DISPLAY` is set) |
+| WSI | `--wsi auto\|wayland\|xcb` (auto prefers X11 when `DISPLAY` is set, else Wayland when `WAYLAND_DISPLAY` is set) |
 | Device | `--device <index>` |
 | Swap / present | `--width`, `--height`, `--buffer-count`, `--vk-mode immediate\|mailbox\|fifo\|fifo-relaxed` |
 | Timing | `--frame-sleep` (ms target interval), `--coarse-frame-wait`, `--frame-count`, `--duration-s`, `--frames-in-flight` |
+| Spikes | `--spike-period-ms` and `--spike-ms`: one frame of `--spike-ms` every period (both required; `--spike-ms` must exceed `--frame-sleep`) |
 | Workload | `--clears-per-frame`, `--cpu-busy-ms`, `--gpu-load` |
 | Control / output | `--enable-stdio-control`, `--result-json`, `--describe-capabilities`, `--enable-validation-layer`, `--log` |
 
@@ -66,6 +67,15 @@ Commands: `ping`, `capabilities`, `status`, `wait-for-frame`, `quit`.
 With control enabled the process stays alive after the frame run finishes until
 `quit`, so agents can read the final status.
 
+## Stopping the run
+
+`SIGTERM` and `SIGINT` end the frame loop at its next check and exit with status
+0, so the renderer, swapchain, device, and instance are destroyed in order and
+their teardown runs. PresentMon's direct-mode autokill sends `SIGTERM` at the end
+of a capture, so a default `presentmon -- presentbench2 ...` run exercises the
+same teardown path as a natural `--frame-count` exit. A signal the parent set to
+`SIG_IGN` stays ignored.
+
 ## Metric coverage notes
 
 | Path | Mechanism |
@@ -86,5 +96,5 @@ With control enabled the process stays alive after the frame run finishes until
 ## Tests
 
 - Unit (`[ci]`): pacing cadence, run status, cube scene math, frame-loop ordering (fake backend), control framing, CLI parsing, JSON writer
-- Integration: Wayland and XCB end-to-end capture, result JSON, stdio control, pacing, GPU telemetry with `--gpu-load`
+- Integration: Wayland and XCB end-to-end capture, result JSON, stdio control, pacing, GPU telemetry with `--gpu-load`, clean exit on `SIGTERM` and `SIGINT`
 - Optional SPIR-V up-to-date test when `glslangValidator` or `glslc` is available

@@ -1,0 +1,86 @@
+{
+  "composed_only_port": {
+    "adapters": [
+      "housekeeping",
+      "present",
+      "inspection"
+    ],
+    "modules": [
+      "present",
+      "inspection-composed"
+    ],
+    "warnings": []
+  },
+  "inspection_without_port": {
+    "adapters": [
+      "housekeeping",
+      "present",
+      "overlay"
+    ],
+    "modules": [
+      "present",
+      "overlay"
+    ],
+    "warnings": [
+      "module 'inspection' requested but inactive: needs PMON_IPC_SOCKET"
+    ]
+  },
+  "overlay_only": {
+    "adapters": [
+      "housekeeping",
+      "overlay"
+    ],
+    "modules": [
+      "overlay"
+    ],
+    "warnings": []
+  },
+  "present": {
+    "adapters": [
+      "housekeeping",
+      "present"
+    ],
+    "modules": [
+      "present"
+    ],
+    "warnings": []
+  },
+  "present_overlay": {
+    "adapters": [
+      "housekeeping",
+      "present",
+      "overlay"
+    ],
+    "modules": [
+      "present",
+      "overlay"
+    ],
+    "warnings": []
+  },
+  "present_overlay_inspection": {
+    "adapters": [
+      "housekeeping",
+      "present",
+      "overlay",
+      "inspection"
+    ],
+    "modules": [
+      "present",
+      "overlay",
+      "inspection"
+    ],
+    "warnings": []
+  },
+  "unimplemented": {
+    "adapters": [
+      "housekeeping",
+      "present"
+    ],
+    "modules": [
+      "present"
+    ],
+    "warnings": [
+      "module 'hologram' is not implemented by the Vulkan injected framework"
+    ]
+  }
+}

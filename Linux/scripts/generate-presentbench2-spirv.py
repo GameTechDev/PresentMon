@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: MIT
-"""Regenerate PresentBench2 CubeShadersSpirv.h from CubeShaders.h GLSL."""
+"""Regenerate a checked-in SPIR-V header from GLSL embedded in a C++ header.
+
+Defaults target PresentBench2 (CubeShaders.h -> CubeShadersSpirv.h). Other in-tree users pass
+--input/--output/--namespace/--description (e.g. the overlay renderer shaders).
+The input header must define `inline constexpr const char* kGlslVert = R"(...)";` and `kGlslFrag`.
+"""
 
 from __future__ import annotations
 
@@ -80,28 +85,38 @@ def emit_array(name: str, spv: Path) -> str:
     return "\n".join(lines)
 
 
-def generate(repo: Path, kind: str | None, compiler: Path | None, check: bool) -> Path:
-    cube_shaders = (
-        repo
-        / "PresentMon"
-        / "tools"
-        / "PresentBench2"
-        / "include"
-        / "PresentBench2"
-        / "scene"
-        / "CubeShaders.h"
-    )
-    out_header = (
-        repo
-        / "PresentMon"
-        / "tools"
-        / "PresentBench2"
-        / "include"
-        / "PresentBench2"
-        / "scene"
-        / "CubeShadersSpirv.h"
-    )
-    sources = extract_glsl(cube_shaders)
+_PB2_SCENE = Path("PresentMon/tools/PresentBench2/include/PresentBench2/scene")
+_DEFAULT_INPUT = _PB2_SCENE / "CubeShaders.h"
+_DEFAULT_OUTPUT = _PB2_SCENE / "CubeShadersSpirv.h"
+_DEFAULT_NAMESPACE = "pmon::lin::pb2::shaders"
+_DEFAULT_DESCRIPTION = "PresentBench2 Vulkan cube shaders"
+
+
+def regenerate_args(repo: Path, input_header: Path, output_header: Path, namespace: str, description: str) -> list[str]:
+    """Returns the non-default arguments that reproduce a header with these settings."""
+    args: list[str] = []
+    if input_header != repo / _DEFAULT_INPUT:
+        args.append(f"--input {input_header.relative_to(repo)}")
+    if output_header != repo / _DEFAULT_OUTPUT:
+        args.append(f"--output {output_header.relative_to(repo)}")
+    if namespace != _DEFAULT_NAMESPACE:
+        args.append(f"--namespace {namespace}")
+    if description != _DEFAULT_DESCRIPTION:
+        args.append(f"--description '{description}'")
+    return args
+
+
+def generate(
+    repo: Path,
+    kind: str | None,
+    compiler: Path | None,
+    check: bool,
+    input_header: Path,
+    out_header: Path,
+    namespace: str,
+    description: str,
+) -> Path:
+    sources = extract_glsl(input_header)
     source_digest = hashlib.sha256(
         (sources["kGlslVert"] + "\0" + sources["kGlslFrag"]).encode("ascii")
     ).hexdigest()
@@ -112,30 +127,38 @@ def generate(repo: Path, kind: str | None, compiler: Path | None, check: bool) -
         marker = f"// Source SHA256: {source_digest}\n"
         if marker not in existing:
             raise RuntimeError(
-                f"{out_header} is stale; run scripts/generate-presentbench2-spirv.py"
+                f"{out_header} is stale; run "
+                + " ".join(
+                    ["python3 scripts/generate-presentbench2-spirv.py"]
+                    + regenerate_args(repo, input_header, out_header, namespace, description)
+                )
             )
         return out_header
     if kind is None or compiler is None:
         raise RuntimeError("A shader compiler is required when generating SPIR-V")
 
-    with tempfile.TemporaryDirectory(prefix="pb2-spirv-out-") as temp_dir:
-        vert_spv = Path(temp_dir) / "cube.vert.spv"
-        frag_spv = Path(temp_dir) / "cube.frag.spv"
+    with tempfile.TemporaryDirectory(prefix="spirv-out-") as temp_dir:
+        vert_spv = Path(temp_dir) / "shader.vert.spv"
+        frag_spv = Path(temp_dir) / "shader.frag.spv"
         compile_shader(kind, compiler, "vert", sources["kGlslVert"], vert_spv)
         compile_shader(kind, compiler, "frag", sources["kGlslFrag"], frag_spv)
         body = "\n\n".join([emit_array("kSpirvVert", vert_spv), emit_array("kSpirvFrag", frag_spv)])
     header = (
         "// Copyright (C) 2026 Intel Corporation\n"
         "// SPDX-License-Identifier: MIT\n"
-        "// Generated SPIR-V for PresentBench2 Vulkan cube shaders.\n"
-        "// Source GLSL: CubeShaders.h (kGlslVert / kGlslFrag). Regenerate with:\n"
+        f"// Generated SPIR-V for {description}.\n"
+        f"// Source GLSL: {input_header.name} (kGlslVert / kGlslFrag). Regenerate with:\n"
         "//   python3 scripts/generate-presentbench2-spirv.py\n"
+        + "".join(
+            f"//     {arg}\n" for arg in regenerate_args(repo, input_header, out_header, namespace, description)
+        )
+        +
         f"// Source SHA256: {source_digest}\n"
         "#pragma once\n"
         "#include <cstddef>\n"
         "#include <cstdint>\n"
         "\n"
-        "namespace pmon::lin::pb2::shaders\n"
+        f"namespace {namespace}\n"
         "{\n"
         f"{body}\n"
         "}\n"
@@ -145,7 +168,7 @@ def generate(repo: Path, kind: str | None, compiler: Path | None, check: bool) -
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Regenerate PresentBench2 CubeShadersSpirv.h")
+    parser = argparse.ArgumentParser(description="Regenerate a SPIR-V header from embedded GLSL")
     parser.add_argument("--glslc", type=Path, default=None)
     parser.add_argument("--glslang", type=Path, default=None)
     parser.add_argument(
@@ -154,8 +177,15 @@ def main() -> int:
         default=Path(__file__).resolve().parents[1],
         help="PresentMon-Linux repository root",
     )
+    parser.add_argument("--input", type=Path, default=None, help="GLSL header (repo-relative or absolute)")
+    parser.add_argument("--output", type=Path, default=None, help="SPIR-V header (repo-relative or absolute)")
+    parser.add_argument("--namespace", default=_DEFAULT_NAMESPACE, help="C++ namespace of the generated arrays")
+    parser.add_argument("--description", default=_DEFAULT_DESCRIPTION, help="Shader set name for the banner")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    repo = args.repo_root.resolve()
+    input_header = repo / (args.input or _DEFAULT_INPUT)
+    output_header = repo / (args.output or _DEFAULT_OUTPUT)
     try:
         if args.check:
             kind, compiler = None, None
@@ -164,7 +194,16 @@ def main() -> int:
                 args.glslc.resolve() if args.glslc else None,
                 args.glslang.resolve() if args.glslang else None,
             )
-        out = generate(args.repo_root.resolve(), kind, compiler, check=args.check)
+        out = generate(
+            repo,
+            kind,
+            compiler,
+            check=args.check,
+            input_header=input_header.resolve(),
+            out_header=output_header.resolve(),
+            namespace=args.namespace,
+            description=args.description,
+        )
         print(f"{'Checked' if args.check else 'Wrote'} {out}")
         return 0
     except Exception as error:  # noqa: BLE001

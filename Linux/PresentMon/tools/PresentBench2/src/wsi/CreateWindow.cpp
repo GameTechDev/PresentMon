@@ -15,6 +15,12 @@ WsiBackend ResolveWsi(WsiBackend requested)
 	if (requested != WsiBackend::Auto) {
 		return requested;
 	}
+	// Auto prefers X11 (XCB) whenever DISPLAY is set, so XWayland sessions keep the XCB path. Wayland is chosen only
+	// when DISPLAY is absent and WAYLAND_DISPLAY is set.
+	const char* display = std::getenv("DISPLAY");
+	if (display != nullptr && display[0] != '\0') {
+		return WsiBackend::Xcb;
+	}
 	const char* wayland = std::getenv("WAYLAND_DISPLAY");
 	if (wayland != nullptr && wayland[0] != '\0') {
 		return WsiBackend::Wayland;

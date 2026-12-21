@@ -189,14 +189,6 @@ public:
 	operator bool() const final { return (bool)*pOption_; }
 	bool operator!() const { return !bool(*this); }
 	const T* operator->() const { return &data_; }
-	/// Value only when the option was present on the command line.
-	std::optional<T> AsOptional() const
-	{
-		if (*this) {
-			return **this;
-		}
-		return {};
-	}
 	/// CLI11 long/short name token for this option.
 	std::string GetName() const { return pOption_->get_name(); }
 private:

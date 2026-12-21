@@ -3,6 +3,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "SteamProcess.h"
+
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/types.h>
@@ -61,6 +63,10 @@ TEST_CASE("SIGHUP in direct mode does not stop capture session early", "[unit][c
 
 TEST_CASE("SIGINT exits Steam mode while waiting for a presenter", "[unit][ci][capture][steam]")
 {
+	// presentmon --steam refuses to start while a real Steam client runs, so the test cannot run on such a host.
+	if (pmon::lin::ses::IsSteamClientRunning()) {
+		SKIP("a real Steam client is running; presentmon --steam refuses to start");
+	}
 	const fs::path tmpDir =
 		fs::temp_directory_path() / ("pmon_steam_sigint_test_" + std::to_string((long long)getpid()));
 	const fs::path fakeBinDir = tmpDir / "bin";

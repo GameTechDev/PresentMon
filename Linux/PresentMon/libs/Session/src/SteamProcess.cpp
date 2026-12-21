@@ -96,6 +96,10 @@ void RequestSteamClientShutdown()
 		return;
 	}
 	if (pid == 0) {
+		// Start the child with every signal deliverable; the parent's blocked signals are inherited across exec.
+		sigset_t noSignals{};
+		(void)sigemptyset(&noSignals);
+		(void)sigprocmask(SIG_SETMASK, &noSignals, nullptr);
 		execl(steamExe.c_str(), steamExe.c_str(), "-shutdown", static_cast<char*>(nullptr));
 		_exit(127);
 	}

@@ -38,6 +38,10 @@ public:
 
 	/// Emits one message when destination/level env permits; no-op when disabled.
 	void Write(Level level, const std::string& message);
+	/// Emits a preformatted line (including trailing newline) without FormatLogLine wrapping.
+	void WritePreformatted(Level level, const std::string& line);
+	/// True when a line at `level` would be written (initializes from env on first call).
+	[[nodiscard]] bool Enabled(Level level);
 private:
 	/// Creates the spdlog logger once (under initMutex_).
 	void EnsureInitialized();

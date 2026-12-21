@@ -3,10 +3,7 @@
 
 #pragma once
 
-#include <VulkanLayerHost/VulkanEventTransport.h>
-
-#include <VulkanLayerHost/VulkanCaptureHost.h>
-#include <VulkanLayerHost/VulkanCaptureIpc.h>
+#include <Measurement/Present/FrameChannelHandler.h>
 #include <Measurement/StreamCatalog.h>
 #include <Measurement/StreamCoordinator.h>
 
@@ -16,34 +13,48 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #include <cstdint>
 
 namespace pmon::lin::test {
+/// Core-provider coordinator fed by a Frame channel handler (records are injected without a socket).
 struct CoreCoordinatorFixture
 {
-	vkp::VulkanCaptureHost captureHost;
+	pmon::lin::msr::present::FrameChannelHandler frame{0};
 	std::unique_ptr<pmon::lin::msr::StreamCoordinator> coordinator;
 
-	CoreCoordinatorFixture()
-	{
-		captureHost.StartIpc();
-		coordinator = pmon::lin::msr::StreamCoordinator::CreateWithCoreProviders(&captureHost);
-	}
-
-	[[nodiscard]] std::string PresenterSocketSpec() const { return std::string(captureHost.SocketSpec()); }
+	CoreCoordinatorFixture() { coordinator = pmon::lin::msr::StreamCoordinator::CreateWithCoreProviders(&frame); }
 };
 
-inline void SendTargetActivationIpc(const std::string& socketSpec, const int workloadPid)
+/// Frame connection identity of a Vulkan runtime in process `pid`.
+inline pmon::lin::ipc::ConnectionInfo FrameConnection(const int pid)
 {
-	const auto clientFd = pmon::lin::vkp::ConnectAbstractVulkanEventSocket(socketSpec);
-	REQUIRE(clientFd.has_value());
-	const pmon::lin::vkp::VulkanCaptureIpcMessage message =
-		pmon::lin::vkp::MakeCaptureIpcTargetActivationMessage(static_cast<uint32_t>(workloadPid), 0);
-	REQUIRE(send(*clientFd, &message, sizeof(message), MSG_NOSIGNAL) == static_cast<ssize_t>(sizeof(message)));
-	close(*clientFd);
+	return pmon::lin::ipc::ConnectionInfo{
+		.connectionId = (uint64_t)pid,
+		.channel = pmon::lin::ipc::ChannelKind::Frame,
+		.api = pmon::lin::ipc::GraphicsApi::Vulkan,
+		.pid = (uint32_t)pid,
+		.peerPid = (uint32_t)pid,
+	};
+}
+
+/// Delivers a ContextObserved from process `pid` (locks the presenter in direct mode).
+inline void ObserveContext(pmon::lin::msr::present::FrameChannelHandler& frame, const int pid)
+{
+	frame.HandleContextObserved(FrameConnection(pid), pmon::lin::msr::present::ContextObserved{.contextId = 1});
+}
+
+/// Delivers a successful PresentObserved from process `pid` lasting 16.67 ms from `presentStartMs`.
+inline void ObservePresent(pmon::lin::msr::present::FrameChannelHandler& frame, const int pid,
+						   const double presentStartMs, const uint64_t swapchainHandle = 0x1000)
+{
+	const double presentEndMs = presentStartMs + (16.0 + 2.0 / 3.0);
+	frame.HandlePresentObserved(FrameConnection(pid), pmon::lin::msr::present::PresentObserved{
+															 .surfaceId = swapchainHandle,
+															 .startNs = (int64_t)(presentStartMs * 1e6),
+															 .endNs = (int64_t)(presentEndMs * 1e6),
+															 .swapchainHandle = swapchainHandle,
+														 });
 }
 
 inline void WaitForRegistryResolved(pmon::lin::msr::StreamCoordinator& coordinator)

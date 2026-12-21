@@ -5,6 +5,8 @@
 
 #include "SessionCaptureInternal.h"
 
+#include <spdlog/spdlog.h>
+
 namespace pmon::lin::ses::cap {
 namespace chro = std::chrono;
 
@@ -13,6 +15,7 @@ void SessionControlWaiter::SetSupervisorPid(const pid_t pid)
 	const std::lock_guard lock(mutex_);
 	supervisorPid_ = pid;
 	supervisorExitCode_.reset();
+	supervisorExited_ = false;
 }
 
 std::optional<int> SessionControlWaiter::SupervisorExitCode() const
@@ -23,14 +26,25 @@ std::optional<int> SessionControlWaiter::SupervisorExitCode() const
 
 CaptureControlEvent SessionControlWaiter::PollSupervisorExit_()
 {
-	if (supervisorExitCode_.has_value()) {
+	if (supervisorExited_) {
 		return CaptureControlEvent::SupervisorExit;
 	}
 	if (supervisorPid_ <= 0) {
 		return CaptureControlEvent::None;
 	}
-	if (const auto exitCode = WaitChildNonBlocking(supervisorPid_)) {
-		supervisorExitCode_ = *exitCode;
+	const ChildPoll poll = WaitChildNonBlocking(supervisorPid_);
+	if (poll.state == ChildPollState::Reaped) {
+		supervisorExitCode_ = poll.exitCode;
+		supervisorExited_ = true;
+		supervisorPid_ = -1;
+		return CaptureControlEvent::SupervisorExit;
+	}
+	if (poll.state == ChildPollState::NotOurChild) {
+		// The supervisor was spawned as our child, so it is no longer waitable only because someone else reaped it
+		// (the kernel does when SIGCHLD is SIG_IGN). Treat that as an exit with unknown status instead of polling a
+		// terminal state forever.
+		spdlog::info("capture session: supervisor pid={} exited; its status was reaped elsewhere", supervisorPid_);
+		supervisorExited_ = true;
 		supervisorPid_ = -1;
 		return CaptureControlEvent::SupervisorExit;
 	}

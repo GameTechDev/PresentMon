@@ -12,5 +12,5 @@ add_library(pmon_reporting STATIC
 target_include_directories(pmon_reporting PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(pmon_reporting PUBLIC pmon_aggregation)
+target_link_libraries(pmon_reporting PUBLIC pmon_aggregation PRIVATE pmon_common_utilities nlohmann_json::nlohmann_json)
 set(PMON_REPORTING_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src" CACHE INTERNAL "Reporting production sources directory")

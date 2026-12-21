@@ -11,7 +11,7 @@ enum class PollIoAbsenceExpectation
 {
 	/// Missing optional sysfs / workload-scoped paths — log once at debug.
 	EnvironmentOptional,
-	/// Core host paths (e.g. /proc/stat) — log once at warn when never read successfully.
+	/// Core recorder paths (e.g. /proc/stat) - log once at warn when never read successfully.
 	Surprising,
 };
 
@@ -21,8 +21,6 @@ struct PollSourceReadState
 	bool absenceLogged = false;
 	bool brokenLogged = false;
 };
-
-void ResetPollSourceReadState(PollSourceReadState& state) noexcept;
 
 void NotePollSourceReadSuccess(PollSourceReadState& state) noexcept;
 

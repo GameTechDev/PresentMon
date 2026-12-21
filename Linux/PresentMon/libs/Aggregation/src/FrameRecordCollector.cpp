@@ -121,6 +121,22 @@ bool FrameRecordCollector::EssentialFrameStreamsSatisfied_(const PendingFrame_& 
 	return true;
 }
 
+void FrameRecordCollector::TrimSegmentHistory_(std::deque<TimedSegmentSample_>& history) const
+{
+	const std::uint64_t retentionNs = incompleteFrameHoldTimeoutNs_ + kSegmentHistorySlackNs;
+	const std::uint64_t newestNs = history.back().timestampNs.value;
+	if (newestNs > retentionNs) {
+		const std::uint64_t cutoffNs = newestNs - retentionNs;
+		// Keep one sample at or before the cutoff: pop the front only while the next sample is also at or before it.
+		while (history.size() >= 2 && history[1].timestampNs.value <= cutoffNs) {
+			history.pop_front();
+		}
+	}
+	while (history.size() > kMaxSegmentSamplesPerStream) {
+		history.pop_front();
+	}
+}
+
 void FrameRecordCollector::LatchSegmentSamples_(FrameRecord& record) const
 {
 	record.associatedMetrics = staticAssociatedSeeds_;
@@ -219,9 +235,7 @@ void FrameRecordCollector::HandleEvent(const msr::StreamEvent& event)
 		if (binding->segmentSampleEachEvent) {
 			auto& history = segmentSampleHistory_[event.streamId];
 			history.push_back(TimedSegmentSample_{event.timestampNs, event.value});
-			while (history.size() > kMaxSegmentSamplesPerStream) {
-				history.pop_front();
-			}
+			TrimSegmentHistory_(history);
 		}
 		if (frameRecordingEnabled_ && !pendingByGroupId_.empty()) {
 			AdvanceReleaseQueue_(event.timestampNs);

@@ -4,20 +4,14 @@
 #include "MeasurementBootstrap.h"
 
 #include <Session/SessionActivation.h>
-#include <Session/SessionRun.h>
 
 #include <Measurement/StreamCoordinator.h>
 #include <spdlog/spdlog.h>
 
 namespace pmon::lin::ses {
 namespace msr = pmon::lin::msr;
-namespace vkp = pmon::lin::vkp;
 
-MeasurementBootstrap::MeasurementBootstrap()
-{
-	captureHost_.StartIpc();
-	coordinator_ = msr::StreamCoordinator::CreateWithCoreProviders(&captureHost_);
-}
+MeasurementBootstrap::MeasurementBootstrap() { coordinator_ = msr::StreamCoordinator::CreateWithCoreProviders(); }
 
 MeasurementBootstrap::~MeasurementBootstrap() = default;
 
@@ -41,28 +35,5 @@ SessionLoadout MeasurementBootstrap::BuildDefaultLoadout(const bool includePrese
 	plan.frameExportColumns =
 		BuildFrameExportColumns(catalog, plan.loadout, sessionGpu, *coordinator_, allFrameCsvColumns);
 	return plan;
-}
-
-std::string MeasurementBootstrap::ResolveLayerDirectory(const CaptureSessionConfig& config)
-{
-	std::string layerDir = config.runOptions.layerPath.value_or(ResolveDefaultLayerDirectory());
-	if (layerDir.empty()) {
-		return {};
-	}
-	layerDir = ResolveAbsoluteDirectory(layerDir);
-	return layerDir;
-}
-
-std::vector<std::string> MeasurementBootstrap::BuildLayerEnviron(
-	const std::string_view layerDir, const std::optional<ChildLayerLogOptions>& layerLog) const
-{
-	const vkp::VulkanLayerLogEnviron* logPtr = nullptr;
-	vkp::VulkanLayerLogEnviron logEnviron{};
-	if (layerLog) {
-		logEnviron.destination = layerLog->destination;
-		logEnviron.level = layerLog->level;
-		logPtr = &logEnviron;
-	}
-	return captureHost_.BuildLayerEnvironExtra(layerDir, logPtr);
 }
 } // namespace pmon::lin::ses

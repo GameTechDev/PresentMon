@@ -49,14 +49,17 @@ if [[ -n "${junit_dir}" ]]; then
 fi
 
 ci_tag='[ci]'
-executables=(
-	presentmon_isolated_workload_autokill_test
-	presentmon_linux_unit_tests
-	presentmon_isolated_session_report_writer_test
-	presentmon_isolated_frame_csv_writer_test
-	presentmon_isolated_telemetry_summary_csv_writer_test
-	presentmon_isolated_stream_provider_bootstrap_test
-)
+executables=(presentmon_linux_unit_tests)
+# Every isolated fixture executable is picked up by name pattern, so a new fixture cannot be skipped silently.
+shopt -s nullglob
+for isolated_exe in "${build_dir}"/presentmon_isolated_*_test; do
+	executables+=("$(basename "${isolated_exe}")")
+done
+shopt -u nullglob
+if [[ ${#executables[@]} -lt 2 ]]; then
+	echo "run-ci-unit-tests.sh: no presentmon_isolated_*_test executables found in ${build_dir}" >&2
+	exit 1
+fi
 
 summary_file="${GITHUB_STEP_SUMMARY:-}"
 if [[ -n "${summary_file}" ]]; then
@@ -71,6 +74,20 @@ if [[ -n "${summary_file}" ]]; then
 fi
 
 overall_exit=0
+echo "run-ci-unit-tests.sh: compare_captures_test.py [ci]"
+set +e
+python3 "${repo_root}/tests/compare_captures_test.py"
+script_test_exit=$?
+set -e
+script_test_result="pass"
+if [[ ${script_test_exit} -ne 0 ]]; then
+	script_test_result="**fail**"
+	overall_exit=1
+fi
+if [[ -n "${summary_file}" ]]; then
+	echo "| \`compare_captures_test.py\` | ${script_test_result} | - |" >>"${summary_file}"
+fi
+
 for name in "${executables[@]}"; do
 	exe="${build_dir}/${name}"
 	if [[ ! -x "${exe}" ]]; then

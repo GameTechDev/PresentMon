@@ -10,8 +10,9 @@
 # Special cases:
 # - Providers/Common: always add_subdirectory'd first (shared StreamProviderBase / Parse);
 #   other provider targets may link pmon_msr_internal and expect Common to exist.
-# - Providers/VulkanLayerProvider: also target_link_libraries(pmon_msr_core PRIVATE ...) in
-#   its CMakeLists.txt so present-host symbols are on the core target (see comment there).
+# - Providers/PresentProvider: also target_link_libraries(pmon_msr_core PRIVATE ...) in
+#   its CMakeLists.txt so present-recorder symbols are on the core target (see comment there).
+# - Providers/PresentProvider/module: not a recorder provider; the API-neutral injected framework present module.
 set(PMON_MSR_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 
 set_property(GLOBAL PROPERTY PMON_MSR_WHOLE_ARCHIVE_PROVIDER_TARGETS "")
@@ -54,13 +55,13 @@ add_library(pmon_msr_core STATIC
   src/StreamExportFormatting.cpp
   src/StreamCatalogDescribe.cpp
   src/StreamPollSchedule.cpp
+  src/FrameClaimBus.cpp
 )
 target_include_directories(pmon_msr_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
 target_compile_definitions(pmon_msr_core PRIVATE _GNU_SOURCE)
 target_link_libraries(pmon_msr_core PUBLIC pmon_common_utilities spdlog::spdlog)
-target_link_libraries(pmon_msr_core PUBLIC pmon_vulkan_layer_host)
 target_link_libraries(pmon_msr_core PRIVATE pmon_msr_internal)
 
 foreach(_provider_subdir ${_pmon_provider_subdirs})

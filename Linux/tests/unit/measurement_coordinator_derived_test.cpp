@@ -5,18 +5,10 @@
 #include "MeasurementIpcTestHelpers.h"
 #include <Measurement/StreamCoordinator.h>
 #include "Measurement/StreamEvent.h"
-#include <VulkanLayerHost/VulkanCaptureIpc.h>
-#include <VulkanLayerHost/VulkanEventTransport.h>
 #include "catch2/matchers/catch_matchers.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
-
-#include <cstdint>
-#include <string>
-#include <sys/socket.h>
-#include <sys/types.h>
-#include <unistd.h>
 
 #include <chrono>
 #include <condition_variable>
@@ -29,39 +21,11 @@
 #include <vector>
 
 namespace msr = pmon::lin::msr;
-namespace vkp = pmon::lin::vkp;
-
-namespace {
-void SendTargetActivation(const std::string& socketSpec, const int workloadPid)
-{
-	const auto clientFd = vkp::ConnectAbstractVulkanEventSocket(socketSpec);
-	REQUIRE(clientFd.has_value());
-	const vkp::VulkanCaptureIpcMessage activation =
-		vkp::MakeCaptureIpcTargetActivationMessage(static_cast<uint32_t>(workloadPid), 0);
-	REQUIRE(send(*clientFd, &activation, sizeof(activation), MSG_NOSIGNAL) == static_cast<ssize_t>(sizeof(activation)));
-	close(*clientFd);
-}
-
-void SendPresentSample(const std::string& socketSpec, const double presentStartMs,
-					   const std::uint64_t swapchainHandle = 0x1000)
-{
-	const auto clientFd = vkp::ConnectAbstractVulkanEventSocket(socketSpec);
-	REQUIRE(clientFd.has_value());
-	const double presentEndMs = presentStartMs + (16.0 + 2.0 / 3.0);
-	const vkp::VulkanCaptureIpcMessage message =
-		vkp::MakeCaptureIpcPresentMessage(4242, 0, static_cast<uint64_t>(presentStartMs * 1e6),
-										  static_cast<uint64_t>(presentEndMs * 1e6), 0, swapchainHandle, 0, 0);
-	REQUIRE(send(*clientFd, &message, sizeof(message), MSG_NOSIGNAL) == static_cast<ssize_t>(sizeof(message)));
-	close(*clientFd);
-}
-} // namespace
 
 TEST_CASE("StreamCoordinator routes consecutive present starts through DerivedCore instant fps", "[unit][measurement]")
 {
 	pmon::lin::test::CoreCoordinatorFixture fixture;
-	const std::string socketSpec(fixture.PresenterSocketSpec());
-	REQUIRE_FALSE(socketSpec.empty());
-	SendTargetActivation(socketSpec, 4242);
+	pmon::lin::test::ObserveContext(fixture.frame, 4242);
 	pmon::lin::test::WaitForRegistryResolved(*fixture.coordinator);
 
 	std::mutex observedMutex;
@@ -104,8 +68,8 @@ TEST_CASE("StreamCoordinator routes consecutive present starts through DerivedCo
 	fixture.coordinator->SubscribeToStreams(subscribeRequests, sink);
 
 	std::thread client([&] {
-		SendPresentSample(socketSpec, 0.0);
-		SendPresentSample(socketSpec, 16.0 + 2.0 / 3.0);
+		pmon::lin::test::ObservePresent(fixture.frame, 4242, 0.0);
+		pmon::lin::test::ObservePresent(fixture.frame, 4242, 16.0 + 2.0 / 3.0);
 	});
 
 	bool receivedFps = false;
@@ -125,12 +89,29 @@ TEST_CASE("StreamCoordinator routes consecutive present starts through DerivedCo
 	REQUIRE_THAT(*fps, Catch::Matchers::WithinAbs(60.0, 0.5));
 }
 
+TEST_CASE("DerivedCore frame index and session time are per-frame fields, not latched segment samples",
+		  "[unit][measurement]")
+{
+	pmon::lin::test::CoreCoordinatorFixture fixture;
+	pmon::lin::test::ObserveContext(fixture.frame, 4243);
+	pmon::lin::test::WaitForRegistryResolved(*fixture.coordinator);
+
+	for (const char* catalogId : {"#present_frame_index", "#present_session_time_ms"}) {
+		INFO(catalogId);
+		const auto row = pmon::lin::test::FindCatalogLeaf(*fixture.coordinator, catalogId);
+		REQUIRE(row.has_value());
+		REQUIRE(row->entry.streamId.has_value());
+		const auto descriptor = fixture.coordinator->DescribeStream(*row->entry.streamId);
+		REQUIRE(descriptor.has_value());
+		REQUIRE(descriptor->aggregationBinding.participation == msr::StreamAggregationParticipation::Frame);
+		REQUIRE(descriptor->aggregationBinding.frameEssentiality == msr::FrameStreamEssentiality::Optional);
+	}
+}
+
 TEST_CASE("DerivedCore tracks between-presents per swap chain independently", "[unit][measurement]")
 {
 	pmon::lin::test::CoreCoordinatorFixture fixture;
-	const std::string socketSpec(fixture.PresenterSocketSpec());
-	REQUIRE_FALSE(socketSpec.empty());
-	SendTargetActivation(socketSpec, 4242);
+	pmon::lin::test::ObserveContext(fixture.frame, 4242);
 	pmon::lin::test::WaitForRegistryResolved(*fixture.coordinator);
 
 	std::mutex observedMutex;
@@ -162,10 +143,10 @@ TEST_CASE("DerivedCore tracks between-presents per swap chain independently", "[
 
 	std::thread client([&] {
 		// Interleave two swap chains so a global last-present would invent a wrong first interval on chain B.
-		SendPresentSample(socketSpec, 0.0, 0x1000);
-		SendPresentSample(socketSpec, 5.0, 0x2000);
-		SendPresentSample(socketSpec, 16.0 + 2.0 / 3.0, 0x1000);
-		SendPresentSample(socketSpec, 25.0, 0x2000);
+		pmon::lin::test::ObservePresent(fixture.frame, 4242, 0.0, 0x1000);
+		pmon::lin::test::ObservePresent(fixture.frame, 4242, 5.0, 0x2000);
+		pmon::lin::test::ObservePresent(fixture.frame, 4242, 16.0 + 2.0 / 3.0, 0x1000);
+		pmon::lin::test::ObservePresent(fixture.frame, 4242, 25.0, 0x2000);
 	});
 
 	bool receivedIntervals = false;

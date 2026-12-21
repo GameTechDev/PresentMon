@@ -1,0 +1,7 @@
+{
+  "hook": "MutateSwapchainCreateInfo",
+  "subscribers": [
+    "overlay",
+    "inspection"
+  ]
+}

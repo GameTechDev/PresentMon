@@ -1,0 +1,8 @@
+{
+  "hook": "LifecycleDeviceCreated",
+  "subscribers": [
+    "present",
+    "overlay",
+    "inspection"
+  ]
+}

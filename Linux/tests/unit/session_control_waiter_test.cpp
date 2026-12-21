@@ -7,12 +7,65 @@
 
 #include <atomic>
 #include <barrier>
+#include <cerrno>
 #include <chrono>
+#include <optional>
 #include <thread>
 #include <vector>
 
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 namespace cap = pmon::lin::ses::cap;
 namespace chro = std::chrono;
+
+namespace {
+/// Sets SIGCHLD to SIG_IGN (the kernel then reaps children itself) and restores the previous action on exit.
+class ScopedSigchldIgnore_
+{
+public:
+	ScopedSigchldIgnore_()
+	{
+		struct sigaction ignore{};
+		ignore.sa_handler = SIG_IGN;
+		sigemptyset(&ignore.sa_mask);
+		REQUIRE(sigaction(SIGCHLD, &ignore, &previous_) == 0);
+	}
+	~ScopedSigchldIgnore_() { (void)sigaction(SIGCHLD, &previous_, nullptr); }
+	ScopedSigchldIgnore_(const ScopedSigchldIgnore_&) = delete;
+	ScopedSigchldIgnore_& operator=(const ScopedSigchldIgnore_&) = delete;
+private:
+	struct sigaction previous_{};
+};
+} // namespace
+
+TEST_CASE("SessionControlWaiter reports supervisor exit when the kernel auto-reaped it", "[unit][ci][session]")
+{
+	// With SIGCHLD ignored the supervisor is reaped by the kernel, so waitpid reports ECHILD once it exits. That must
+	// end the wait (with no exit status) rather than leave WaitForEvent returning None forever.
+	const ScopedSigchldIgnore_ ignoreSigchld;
+	const pid_t child = fork();
+	if (child == 0) {
+		_exit(0);
+	}
+	REQUIRE(child > 0);
+
+	cap::SessionControlWaiter wait;
+	wait.SetSupervisorPid(child);
+	bool sawExit = false;
+	for (int attempt = 0; attempt < 100; ++attempt) {
+		if (wait.WaitForEvent(chro::milliseconds(10)) == cap::CaptureControlEvent::SupervisorExit) {
+			sawExit = true;
+			break;
+		}
+	}
+	REQUIRE(sawExit);
+	CHECK_FALSE(wait.SupervisorExitCode().has_value());
+	// The exit stays latched.
+	REQUIRE(wait.PollSupervisorExit() == cap::CaptureControlEvent::SupervisorExit);
+	REQUIRE(wait.WaitForEvent(chro::milliseconds(0)) == cap::CaptureControlEvent::SupervisorExit);
+}
 
 TEST_CASE("SessionControlWaiter delivers SegmentBoundary", "[unit][ci][session]")
 {
@@ -130,4 +183,38 @@ TEST_CASE("SessionControlWaiter shutdown wins concurrent episode requests", "[un
 
 	const cap::CaptureControlEvent first = wait.WaitForEvent(chro::milliseconds(100));
 	REQUIRE(first == cap::CaptureControlEvent::Shutdown);
+}
+
+TEST_CASE("SessionControlWaiter reaps a supervisor and keeps its exit code", "[unit][ci][session]")
+{
+	const pid_t child = fork();
+	if (child == 0) {
+		_exit(4);
+	}
+	REQUIRE(child > 0);
+
+	cap::SessionControlWaiter wait;
+	wait.SetSupervisorPid(child);
+	std::optional<int> exitCode;
+	bool sawExit = false;
+	for (int attempt = 0; attempt < 50; ++attempt) {
+		if (wait.PollSupervisorExit() == cap::CaptureControlEvent::SupervisorExit) {
+			sawExit = true;
+			exitCode = wait.SupervisorExitCode();
+			break;
+		}
+		std::this_thread::sleep_for(chro::milliseconds(10));
+	}
+	REQUIRE(sawExit);
+	REQUIRE(exitCode.has_value());
+	REQUIRE(*exitCode == 4);
+	// The exit stays latched so later polls still report SupervisorExit without waiting again.
+	REQUIRE(wait.PollSupervisorExit() == cap::CaptureControlEvent::SupervisorExit);
+	const std::optional<int> latched = wait.SupervisorExitCode();
+	REQUIRE(latched.has_value());
+	REQUIRE(*latched == 4);
+
+	int status = 0;
+	REQUIRE(waitpid(child, &status, WNOHANG) == -1);
+	REQUIRE(errno == ECHILD);
 }

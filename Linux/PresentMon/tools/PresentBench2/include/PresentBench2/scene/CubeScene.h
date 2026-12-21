@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace pmon::lin::pb2 {
 /// Interleaved position + normal cube vertex.
@@ -70,7 +71,38 @@ struct CameraMatrices
 	float eyeZ = -2.55f;
 };
 
+/// Vertical field of view of the scene camera in degrees.
+constexpr float kCameraFovYDegrees = 50.f;
+/// Nearest and farthest distance from the camera eye at which multi-cube placements may land.
+constexpr float kCubePlacementNearDistance = 2.f;
+constexpr float kCubePlacementFarDistance = 8.f;
+
+/// World-space offset and own rotation of one cube; the offset is applied after the cube's rotation and scale.
+struct CubePlacement
+{
+	/// World-space offset along x, y, and z.
+	float x = 0.f;
+	float y = 0.f;
+	float z = 0.f;
+	/// Starting angle in radians added to the rotation about x, y, and z.
+	float rotPhaseX = 0.f;
+	float rotPhaseY = 0.f;
+	float rotPhaseZ = 0.f;
+	/// Multiplier on the shared rotation rate for this cube.
+	float rotSpeedScale = 1.f;
+};
+
 [[nodiscard]] CameraMatrices BuildCamera(uint32_t width, uint32_t height, bool flipYForVulkan = false);
 [[nodiscard]] FrameConstants BuildFrameConstants(float sceneTimeSec, uint32_t width, uint32_t height,
 												 bool flipYForVulkan = false);
+
+/// Places `count` cubes inside the camera frustum. One cube sits at the origin. More cubes use a seeded Latin
+/// hypercube over screen x, screen y, and depth (depth stratified by volume), so every horizontal and vertical
+/// band of the view and every depth slab holds the same number of cubes, while the exact positions look random.
+/// The same `count`, `aspect`, and `seed` always produce the same placements.
+[[nodiscard]] std::vector<CubePlacement> BuildCubePlacements(uint32_t count, float aspect, uint32_t seed);
+
+/// Frame constants of one cube at `placement`, rendered with an already-built camera.
+[[nodiscard]] FrameConstants BuildCubeConstants(float sceneTimeSec, const CameraMatrices& camera,
+												const CubePlacement& placement);
 } // namespace pmon::lin::pb2

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Intel Corporation
 // SPDX-License-Identifier: MIT
 
+#include <VulkanSession/LayerIdentity.h>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
@@ -41,8 +43,23 @@ TEST_CASE("packaged Vulkan layer manifest resolves library relative to manifest"
 		std::filesystem::path(PMON_PRESENTMON_EXE).parent_path() / "vklayer" / "VkLayer_PresentMon.json";
 	REQUIRE(std::filesystem::exists(manifestPath));
 
-	const std::string libraryPath = ManifestLibraryPath(ReadFile(manifestPath));
-	REQUIRE(libraryPath == "./libpmon_vulkan_layer.so");
+	const std::string manifest = ReadFile(manifestPath);
+	const std::string libraryPath = ManifestLibraryPath(manifest);
+	REQUIRE(libraryPath == std::string{"./"} + pmon::lin::vlay::ses::kLibraryFileName);
 	REQUIRE(libraryPath.contains('/'));
 	REQUIRE(std::filesystem::exists(manifestPath.parent_path() / libraryPath));
+}
+
+TEST_CASE("packaged Vulkan layer manifest names the layer the session injects", "[unit][ci]")
+{
+	const std::filesystem::path manifestPath =
+		std::filesystem::path(PMON_PRESENTMON_EXE).parent_path() / "vklayer" / "VkLayer_PresentMon.json";
+	REQUIRE(std::filesystem::exists(manifestPath));
+
+	const std::string manifest = ReadFile(manifestPath);
+	const std::string key = "\"name\"";
+	const std::size_t keyPos = manifest.find(key);
+	REQUIRE(keyPos != std::string::npos);
+	const std::string expected = std::string{"\""} + pmon::lin::vlay::ses::kLayerName + "\"";
+	REQUIRE(manifest.find(expected, keyPos) != std::string::npos);
 }

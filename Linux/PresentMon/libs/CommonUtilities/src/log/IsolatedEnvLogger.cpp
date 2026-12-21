@@ -98,6 +98,8 @@ void IsolatedEnvLogger::EnsureInitialized()
 	const std::string filePath(pDestEnv);
 	try {
 		attachLogger(std::make_shared<spdlog::sinks::basic_file_sink_mt>(filePath, false), filePattern);
+		// File logs are the only live injected framework diagnostic stream, so make every accepted line immediately observable.
+		logger_->flush_on(spdlog::level::trace);
 	} catch (const spdlog::spdlog_ex& ex) {
 		destination_ = LogDestination::Stderr;
 		filePath_.clear();
@@ -122,5 +124,19 @@ void IsolatedEnvLogger::Write(const Level level, const std::string& message)
 		return;
 	}
 	logger_->log(ToSpdlogLevel(level), "{}", message);
+}
+
+void IsolatedEnvLogger::WritePreformatted(const Level level, const std::string& line)
+{
+	if (!Enabled(level)) {
+		return;
+	}
+	WriteRaw(line);
+}
+
+bool IsolatedEnvLogger::Enabled(const Level level)
+{
+	EnsureInitialized();
+	return loggingEnabled_ && LevelRank(level) >= LevelRank(minLevel_);
 }
 } // namespace pmon::lin::util::log

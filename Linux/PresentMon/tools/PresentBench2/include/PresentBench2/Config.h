@@ -77,6 +77,10 @@ struct WorkloadConfig
 	uint32_t cpuBusyMs = 0;
 	/// Fragment-shader busy-loop iterations (push constant); 0 disables.
 	uint32_t gpuLoad = 0;
+	/// Cube draw calls per frame; each draw is one cube. More than one spreads the cubes across the view frustum.
+	uint32_t drawCalls = 1;
+	/// Queue submissions per frame, one command buffer each. Never more than drawCalls.
+	uint32_t submissions = 1;
 };
 
 /// Full PresentBench2 run configuration produced by CLI parsing.
@@ -92,6 +96,10 @@ struct BenchConfig
 	uint32_t frameSleepMs = 10;
 	/// When true, IntervalWaiter uses coarse sleep instead of abs nanosleep + spin.
 	bool coarseFrameWait = false;
+	/// Spike schedule period in milliseconds; 0 disables spikes (must be set together with spikeFrameMs).
+	uint32_t spikePeriodMs = 0;
+	/// Frame interval of each spike frame in milliseconds; 0 disables spikes. Must exceed frameSleepMs.
+	uint32_t spikeFrameMs = 0;
 	/// Exit after N app frames; nullopt = unlimited (until duration/quit/close).
 	std::optional<uint32_t> frameCount;
 	/// Wall-clock run limit in seconds; nullopt = no duration limit.

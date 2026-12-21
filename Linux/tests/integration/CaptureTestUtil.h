@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -13,9 +14,29 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace pmon::lin::test {
+/// Waits up to `timeout` until the file at `logPath` contains `needle`; false on timeout. The file may not exist yet.
+[[nodiscard]] inline bool WaitForLogLine(const std::filesystem::path& logPath, const std::string& needle,
+										 const std::chrono::milliseconds timeout)
+{
+	const auto deadline = std::chrono::steady_clock::now() + timeout;
+	while (true) {
+		std::ifstream file(logPath);
+		std::ostringstream text;
+		text << file.rdbuf();
+		if (text.str().find(needle) != std::string::npos) {
+			return true;
+		}
+		if (std::chrono::steady_clock::now() >= deadline) {
+			return false;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	}
+}
+
 /// Returns true when an X11 or Wayland display is available.
 [[nodiscard]] inline bool HasGraphicalSession()
 {
@@ -75,7 +96,7 @@ struct CaptureCommandResult
 	}
 
 	std::array<char, 512> buffer{};
-	while (fgets(buffer.data(), static_cast<int>(buffer.size()), pipe) != nullptr) {
+	while (fgets(buffer.data(), (int)buffer.size(), pipe) != nullptr) {
 		result.combinedOutput += buffer.data();
 	}
 	result.exitCode = pclose(pipe);

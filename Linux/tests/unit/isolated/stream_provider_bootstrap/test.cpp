@@ -66,6 +66,20 @@ msr::ResolvedStreamBinding MakeBinding()
 	binding.catalogId = "#test_metric";
 	return binding;
 }
+
+/// Activates through the scheduler's callback gate, the way StreamCoordinator does for every lifecycle call.
+void ActivateLocked(msr::PollScheduler& scheduler, TestPollProvider& provider, msr::IEventSink& sink,
+					const std::uint64_t periodNs)
+{
+	scheduler.RunWithCallbacksPaused(
+		[&] { provider.ActivateStreamBinding(MakeBinding(), sink, msr::WorkloadPid{}, periodNs); });
+}
+
+/// Deactivates through the scheduler's callback gate; see ActivateLocked.
+void DeactivateLocked(msr::PollScheduler& scheduler, TestPollProvider& provider)
+{
+	scheduler.RunWithCallbacksPaused([&] { provider.DeactivateAllBindings(); });
+}
 } // namespace
 
 TEST_CASE("StreamProviderBase ImmediateSample polls once at activation", "[unit][ci][stream_provider_bootstrap]")
@@ -74,9 +88,9 @@ TEST_CASE("StreamProviderBase ImmediateSample polls once at activation", "[unit]
 	TestPollProvider provider(scheduler);
 	RecordingSink sink;
 	provider.ConfigureBinding(msr::StreamId{1}, msr::PollBootstrapKind::ImmediateSample);
-	provider.ActivateStreamBinding(MakeBinding(), sink, msr::WorkloadPid{}, std::uint64_t{100'000'000});
+	ActivateLocked(scheduler, provider, sink, 100'000'000);
 	REQUIRE(provider.PollCount() == 1);
-	provider.DeactivateAllBindings();
+	DeactivateLocked(scheduler, provider);
 }
 
 TEST_CASE("StreamProviderBase DeltaFastPollSequence runs fast polls then restores period",
@@ -86,14 +100,14 @@ TEST_CASE("StreamProviderBase DeltaFastPollSequence runs fast polls then restore
 	TestPollProvider provider(scheduler);
 	RecordingSink sink;
 	provider.ConfigureBinding(msr::StreamId{1}, msr::PollBootstrapKind::DeltaFastPollSequence);
-	provider.ActivateStreamBinding(MakeBinding(), sink, msr::WorkloadPid{}, std::uint64_t{100'000'000});
+	ActivateLocked(scheduler, provider, sink, 100'000'000);
 	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
 	while (provider.PollCount() < static_cast<int>(pmon::lin::pcom::kProviderDeltaBootstrapPollCount) &&
 		   std::chrono::steady_clock::now() < deadline) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(5));
 	}
 	REQUIRE(provider.PollCount() >= static_cast<int>(pmon::lin::pcom::kProviderDeltaBootstrapPollCount));
-	provider.DeactivateAllBindings();
+	DeactivateLocked(scheduler, provider);
 }
 
 TEST_CASE("StreamProviderBase concurrent Activate and Deactivate with polled binding",
@@ -107,8 +121,11 @@ TEST_CASE("StreamProviderBase concurrent Activate and Deactivate with polled bin
 	std::atomic<bool> stop{false};
 	std::thread mutator([&] {
 		while (!stop.load(std::memory_order_relaxed)) {
-			provider.ActivateStreamBinding(MakeBinding(), sink, msr::WorkloadPid{}, std::uint64_t{2'000'000});
-			provider.DeactivateAllBindings();
+			// One gate per pair: the poll thread never sees a binding that is half activated.
+			scheduler.RunWithCallbacksPaused([&] {
+				provider.ActivateStreamBinding(MakeBinding(), sink, msr::WorkloadPid{}, std::uint64_t{2'000'000});
+				provider.DeactivateAllBindings();
+			});
 		}
 	});
 
@@ -118,7 +135,7 @@ TEST_CASE("StreamProviderBase concurrent Activate and Deactivate with polled bin
 	}
 	stop.store(true);
 	mutator.join();
-	REQUIRE_NOTHROW(provider.DeactivateAllBindings());
+	REQUIRE_NOTHROW(DeactivateLocked(scheduler, provider));
 }
 
 TEST_CASE("StreamProviderBase poll callbacks continue under concurrent RequestImmediateWake",
@@ -128,7 +145,7 @@ TEST_CASE("StreamProviderBase poll callbacks continue under concurrent RequestIm
 	TestPollProvider provider(scheduler);
 	RecordingSink sink;
 	provider.ConfigureBinding(msr::StreamId{1}, msr::PollBootstrapKind::None);
-	provider.ActivateStreamBinding(MakeBinding(), sink, msr::WorkloadPid{}, std::uint64_t{500'000});
+	ActivateLocked(scheduler, provider, sink, 500'000);
 
 	std::atomic<bool> stop{false};
 	std::thread waker([&] {
@@ -144,6 +161,6 @@ TEST_CASE("StreamProviderBase poll callbacks continue under concurrent RequestIm
 	}
 	stop.store(true);
 	waker.join();
-	provider.DeactivateAllBindings();
+	DeactivateLocked(scheduler, provider);
 	REQUIRE(provider.PollCount() >= 1);
 }

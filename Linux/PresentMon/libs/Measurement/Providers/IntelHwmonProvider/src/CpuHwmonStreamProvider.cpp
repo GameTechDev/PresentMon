@@ -85,7 +85,8 @@ public:
 						   .inputCatalogIds = {},
 						   .available = tempAvailable,
 						   .valueFormat = ::pmon::lin::pcom::fmt::kTempCelsius,
-						   .pollSchedule = ::pmon::lin::pcom::poll::kPolledTemperature}};
+						   .pollSchedule = ::pmon::lin::pcom::poll::kPolledTemperature,
+						   .aggregationBinding = aggb::kSegmentHold}};
 		return {device};
 	}
 

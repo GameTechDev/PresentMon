@@ -1,0 +1,19 @@
+{
+  "core_required": false,
+  "hooks": [
+    "MutateSwapchainCreateInfo",
+    "LifecycleSwapchainDestroying",
+    "MutatePresentTargetComplete",
+    "MutatePresentAugment",
+    "MutatePresentRenderAugmentation",
+    "MutatePresentComposed",
+    "Before:vkCreateSwapchainKHR",
+    "After:vkCreateSwapchainKHR",
+    "Before:vkDestroySwapchainKHR",
+    "After:vkDestroySwapchainKHR",
+    "Before:vkQueuePresentKHR",
+    "After:vkQueuePresentKHR"
+  ],
+  "name": "vkCreateSwapchainKHR",
+  "scope": "device"
+}

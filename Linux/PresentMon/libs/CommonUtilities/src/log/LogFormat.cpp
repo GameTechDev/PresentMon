@@ -54,17 +54,30 @@ std::string FormatLogTimestamp()
 	return std::format("{:%Y-%m-%d %H:%M:%S}.{:03}", seconds, ms);
 }
 
+namespace {
+/// Highlight escape for a known tag, or null for a tag without its own color.
+const char* TagColorFor_(const std::string& tag)
+{
+	if (tag == kPmvlTag) {
+		return kAnsiPmvlTagColor;
+	}
+	if (tag == kPmonTag) {
+		return kAnsiPmonTagColor;
+	}
+	if (tag == kPb2Tag) {
+		return kAnsiPb2TagColor;
+	}
+	return nullptr;
+}
+} // namespace
+
 std::string FormatLogLine(const std::string& tag, const Level level, const std::string& message, const bool ansiColors)
 {
 	const std::string timestamp = FormatLogTimestamp();
 	const char* label = LevelLabel(level);
 	if (ansiColors) {
-		if (tag == kPmvlTag) {
-			return std::format("[{}] [{}{}{}] [{}{}{}] {}\n", timestamp, kAnsiPmvlTagColor, tag, kAnsiReset,
-							   AnsiColorForLevel(level), label, kAnsiReset, message);
-		}
-		if (tag == kPmonTag) {
-			return std::format("[{}] [{}{}{}] [{}{}{}] {}\n", timestamp, kAnsiPmonTagColor, tag, kAnsiReset,
+		if (const char* tagColor = TagColorFor_(tag); tagColor != nullptr) {
+			return std::format("[{}] [{}{}{}] [{}{}{}] {}\n", timestamp, tagColor, tag, kAnsiReset,
 							   AnsiColorForLevel(level), label, kAnsiReset, message);
 		}
 		return std::format("[{}] [{}] [{}{}{}] {}\n", timestamp, tag, AnsiColorForLevel(level), label, kAnsiReset,

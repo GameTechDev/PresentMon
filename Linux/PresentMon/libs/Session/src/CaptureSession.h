@@ -10,7 +10,6 @@
 
 #include <Session/CaptureSessionConfig.h>
 #include <Session/SessionLoadout.h>
-#include <VulkanLayerHost/VulkanCaptureHost.h>
 
 #include <sys/types.h>
 
@@ -30,8 +29,7 @@ public:
 	CaptureSession& operator=(CaptureSession&&) noexcept = delete;
 	~CaptureSession() = default;
 private:
-	CaptureSession(CaptureSessionConfig config, SessionLoadout loadoutPlan,
-				   std::unique_ptr<pmon::lin::vkp::VulkanCaptureHost> captureHost);
+	CaptureSession(CaptureSessionConfig config, SessionLoadout loadoutPlan, std::unique_ptr<SessionIpcListener> sessionIpcListener);
 
 	void RunCaptureLoop_(pid_t supervisorPid);
 	void StartCaptureControllers_();
@@ -40,7 +38,8 @@ private:
 
 	CaptureSessionConfig config_;
 	SessionLoadout loadoutPlan_;
-	std::unique_ptr<pmon::lin::vkp::VulkanCaptureHost> captureHost_;
+	/// Shared IPC endpoint of every child; declared before the workload, which routes through it.
+	std::unique_ptr<SessionIpcListener> sessionIpcListener_;
 	cap::SessionControlWaiter control_;
 	std::unique_ptr<CaptureSessionWorkload> activeWorkload_;
 	bool workloadCaptureActive_ = false;

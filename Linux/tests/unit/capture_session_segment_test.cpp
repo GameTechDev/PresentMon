@@ -52,7 +52,7 @@ TEST_CASE("CaptureSessionSegment concurrent collector delivery and BindStreamCat
 	std::barrier start{kThreads + 1};
 	std::vector<std::thread> producers;
 	for (int t = 0; t < kThreads; ++t) {
-		producers.emplace_back([&] {
+		producers.emplace_back([&, t] {
 			start.arrive_and_wait();
 			for (int i = 0; i < kEventsPerThread; ++i) {
 				const msr::StreamEvent event = SegmentSample(streamId, static_cast<double>(i + t));
