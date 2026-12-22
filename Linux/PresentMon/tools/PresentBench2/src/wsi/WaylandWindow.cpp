@@ -217,13 +217,21 @@ private:
 	}
 
 	static void XdgToplevelConfigureBounds(void*, xdg_toplevel*, int32_t, int32_t) {}
+#ifdef XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION
 	static void XdgToplevelWmCapabilities(void*, xdg_toplevel*, wl_array*) {}
+#endif
 
 	static constexpr wl_registry_listener kRegistryListener{RegistryGlobal, RegistryGlobalRemove};
 	static constexpr xdg_wm_base_listener kXdgWmBaseListener{XdgWmBasePing};
 	static constexpr xdg_surface_listener kXdgSurfaceListener{XdgSurfaceConfigure};
+#ifdef XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION
+	// Pinned sysroot protocols (wayland-protocols 1.25) predate wm_capabilities; newer headers define the macro.
 	static constexpr xdg_toplevel_listener kXdgToplevelListener{XdgToplevelConfigure, XdgToplevelClose,
 																XdgToplevelConfigureBounds, XdgToplevelWmCapabilities};
+#else
+	static constexpr xdg_toplevel_listener kXdgToplevelListener{XdgToplevelConfigure, XdgToplevelClose,
+																XdgToplevelConfigureBounds};
+#endif
 
 	wl_display* display_ = nullptr;
 	wl_registry* registry_ = nullptr;

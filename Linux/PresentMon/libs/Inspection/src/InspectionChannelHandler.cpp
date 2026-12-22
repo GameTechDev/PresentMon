@@ -137,7 +137,14 @@ InspectionResult InspectionChannelHandler::Inspect(const uint32_t pid, const uin
 std::vector<uint32_t> InspectionChannelHandler::GetConnectedPids() const
 {
 	const std::lock_guard lock(mutex_);
-	return pidByConnection_ | std::views::values | std::ranges::to<std::vector>();
+	// A plain loop: clang with libstdc++ 14 cannot compile std::ranges::to here (forward_like is used before its
+	// deduced return type is defined).
+	std::vector<uint32_t> pids;
+	pids.reserve(pidByConnection_.size());
+	for (const auto& entry : pidByConnection_) {
+		pids.push_back(entry.second);
+	}
+	return pids;
 }
 
 InspectionChannelStats InspectionChannelHandler::Stats() const

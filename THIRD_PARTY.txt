@@ -620,3 +620,11 @@ Apache License
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+
+GNU C++ runtime (portable release builds only)
+https://gcc.gnu.org/
+
+The portable-release preset links libstdc++ and libgcc statically from GCC 15. Both are
+licensed under GPL-3.0 with the GCC Runtime Library Exception. The preset downloads the
+pinned Ubuntu packages it builds against at configure time; none are part of this source tree.

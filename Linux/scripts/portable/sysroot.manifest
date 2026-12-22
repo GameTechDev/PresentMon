@@ -1,0 +1,31 @@
+# pmon-sysroot-manifest: 1
+# glibc-baseline: 2.35
+# gcc-version: 15.2
+# ubuntu-snapshot: 20261201T000000Z
+# ppa-snapshot: 20261201T000000Z
+# top-level: libc6 libc6-dev linux-libc-dev libstdc++-15-dev libgcc-15-dev gcc-15-base libvulkan1 libvulkan-dev libwayland-client0 libwayland-dev wayland-protocols libxcb1 libxcb1-dev
+# overlay: linux-hwe-6.8-headers-6.8.0-149 usr/src/linux-hwe-6.8-headers-6.8.0-149/include/uapi/drm/xe_drm.h usr/include/drm/xe_drm.h
+gcc-15-base 15.2.0-15ubuntu1~22~ppa2 f77a88d0c31c53ac4e7cb3250b02c21d88ae608d0b97003ca9ffbd0f4a6da1fe https://snapshot.ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu/20261201T000000Z/pool/main/g/gcc-15/gcc-15-base_15.2.0-15ubuntu1~22~ppa2_amd64.deb
+libbsd0 0.11.5-1 09367acdf59f28ffb71ba7bc36c516cff03b2765930cf9be7bb7ea7273e4c312 https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libb/libbsd/libbsd0_0.11.5-1_amd64.deb
+libc6 2.35-0ubuntu3.18 cbed4dfa159019c759edae73ece1af67817e163686ad8925a26c90849ba1660a https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/g/glibc/libc6_2.35-0ubuntu3.18_amd64.deb
+libc6-dev 2.35-0ubuntu3.18 4f1ca098ff488496629324ffcd8a5ad2b4dc5763078f3a511a2918fca0119d74 https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/g/glibc/libc6-dev_2.35-0ubuntu3.18_amd64.deb
+libffi-dev 3.4.2-4 41995a2341a425d2bf74be3ade3a73e66922be181f7b60ae29d6762c37493fc2 https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libf/libffi/libffi-dev_3.4.2-4_amd64.deb
+libffi8 3.4.2-4 b4f88c91fa6f4c942097be6abfc365fb133c5e147640168cbb7704fd855eac10 https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libf/libffi/libffi8_3.4.2-4_amd64.deb
+libgcc-15-dev 15.2.0-15ubuntu1~22~ppa2 4791fb3dbf83ec3ad403518a9dce05c57c5276c733b389028253d9c891b79c35 https://snapshot.ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu/20261201T000000Z/pool/main/g/gcc-15/libgcc-15-dev_15.2.0-15ubuntu1~22~ppa2_amd64.deb
+libmd0 1.0.4-1build1 bcdad5e400aeb660f0337a1c5c1a77e3effa91d0803e64ce2d000e9006f67cdb https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libm/libmd/libmd0_1.0.4-1build1_amd64.deb
+libpthread-stubs0-dev 0.4-1build2 0afcfe47686116f09f5d4acc38a71ec5642803b02280ead373fcefd3c8d43166 https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libp/libpthread-stubs/libpthread-stubs0-dev_0.4-1build2_amd64.deb
+libstdc++-15-dev 15.2.0-15ubuntu1~22~ppa2 540d06c4f3fdd22b4cb96d1107fc6d930b9ab6f3cd5eafb1eee3ab7289eec54d https://snapshot.ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu/20261201T000000Z/pool/main/g/gcc-15/libstdc++-15-dev_15.2.0-15ubuntu1~22~ppa2_amd64.deb
+libvulkan-dev 1.3.204.1-2 a3c05680e2c95e82cc4309d46f44f35a71b3186133bc0962c723b28ab36ffd4f https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/v/vulkan-loader/libvulkan-dev_1.3.204.1-2_amd64.deb
+libvulkan1 1.3.204.1-2 192adcff489996b3398e7e7c0012b98e9586b46fe9a9eb13fb02c0feba88548b https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/v/vulkan-loader/libvulkan1_1.3.204.1-2_amd64.deb
+libwayland-client0 1.20.0-1ubuntu0.1 2c06ef99bc387136e6357014fcb9fa6f47e0cb4e54d9b5ee10c750743a216e5a https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/w/wayland/libwayland-client0_1.20.0-1ubuntu0.1_amd64.deb
+libwayland-dev 1.20.0-1ubuntu0.1 376ff93591901b1f0b16558b6cf21aa45f82dd3d7253df95ad7804e52335beee https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/w/wayland/libwayland-dev_1.20.0-1ubuntu0.1_amd64.deb
+libxau-dev 1:1.0.9-1build5 887ee70a06f34e3e59e1df3abf93b801eea9f2d64090273bb1ebc721ff90303d https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libx/libxau/libxau-dev_1.0.9-1build5_amd64.deb
+libxau6 1:1.0.9-1build5 551fa4101394af894f5f401285eeca9756da94bb31ecb08ed36a549ec580cd10 https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libx/libxau/libxau6_1.0.9-1build5_amd64.deb
+libxcb1 1.14-3ubuntu3 9258f04136434e7a0ccd76041505421934284209693373cfa9c24acb3a641ec5 https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libx/libxcb/libxcb1_1.14-3ubuntu3_amd64.deb
+libxcb1-dev 1.14-3ubuntu3 ca0c2bb04bd1e21a9087f03b28ff9f3aa8f77eb7294dc5be867bc9336c8bc9cc https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libx/libxcb/libxcb1-dev_1.14-3ubuntu3_amd64.deb
+libxdmcp-dev 1:1.1.3-0ubuntu5 bf239d4f40dbfdd96118ed1c2ec0c88b62a9fdbb8211a831f02803f09cf5352d https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libx/libxdmcp/libxdmcp-dev_1.1.3-0ubuntu5_amd64.deb
+libxdmcp6 1:1.1.3-0ubuntu5 6f6c869dcfc072fa77d24b72ba127bdf15d606bdffbeba4314fb39f4f324363d https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/libx/libxdmcp/libxdmcp6_1.1.3-0ubuntu5_amd64.deb
+linux-hwe-6.8-headers-6.8.0-149 6.8.0-149.149~22.04.1 67c9a922588be68bc9dfe66b5b825e764f3fa7c79f91419bd1beb5d5a21ff240 https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/l/linux-hwe-6.8/linux-hwe-6.8-headers-6.8.0-149_6.8.0-149.149~22.04.1_all.deb
+linux-libc-dev 5.15.0-204.214 c0a5e8f8714df4956ad4b90d4a611ed5fb0ff5493d23469a4628c09b9740214f https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/l/linux/linux-libc-dev_5.15.0-204.214_amd64.deb
+wayland-protocols 1.25-1 bc149b96f0f61b8ac32cca970d38a7d7972852abb41cee96755c4c37736d33e1 https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/w/wayland-protocols/wayland-protocols_1.25-1_all.deb
+x11proto-dev 2021.5-1 7cb2471a23ea50e197cec019d0596840b6ddd714e8deb75e427472e820e83548 https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/x/xorgproto/x11proto-dev_2021.5-1_all.deb

@@ -63,6 +63,10 @@ _deps/
 *.pem
 credentials*.json
 
+# Python bytecode caches (written when the portable tools and script tests run)
+__pycache__/
+*.pyc
+
 # Common editor and OS files
 *.swp
 *.swo

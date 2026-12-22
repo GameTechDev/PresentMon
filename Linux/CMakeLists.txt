@@ -15,6 +15,33 @@ endif()
 
 include(${CMAKE_SOURCE_DIR}/cmake/VersionGenerate.cmake)
 
+# Portable glibc build (portable-release preset): the sysroot pinned by scripts/portable/sysroot.manifest supplies all
+# libraries and headers through cmake/PmonPortableToolchain.cmake. Host presets never set this option.
+option(PMON_PORTABLE "Portable glibc build: requires the sysroot toolchain (set by the portable presets)" OFF)
+if(PMON_PORTABLE)
+	if(NOT CMAKE_SYSROOT)
+		message(FATAL_ERROR
+			"PMON_PORTABLE requires the portable toolchain (cmake/PmonPortableToolchain.cmake), which sets CMAKE_SYSROOT. "
+			"Use cmake --preset portable-release")
+	endif()
+	# Fail closed when C++ implicit include detection came from a stale or failed compiler probe (delete the build tree).
+	get_filename_component(_pmon_sysroot_include "${CMAKE_SYSROOT}/usr/include" REALPATH)
+	set(_pmon_found_sysroot_include OFF)
+	foreach(_pmon_implicit_dir IN LISTS CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES)
+		get_filename_component(_pmon_implicit_real "${_pmon_implicit_dir}" REALPATH)
+		if(_pmon_implicit_real STREQUAL _pmon_sysroot_include)
+			set(_pmon_found_sysroot_include ON)
+		endif()
+	endforeach()
+	if(NOT _pmon_found_sysroot_include)
+		message(FATAL_ERROR
+			"C++ implicit include detection does not list ${_pmon_sysroot_include}. "
+			"The compiler probe is stale or failed: delete this build tree and reconfigure.")
+	endif()
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/scripts/portable/sysroot.manifest")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/scripts/portable/sysroot.py")
+endif()
+
 # Presets use build/<preset-name>/ (see CMakePresets.json). A top-level build/ tree is unsupported.
 if(CMAKE_BINARY_DIR STREQUAL "${CMAKE_SOURCE_DIR}/build")
 	message(FATAL_ERROR

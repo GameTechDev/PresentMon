@@ -2,13 +2,13 @@
 # Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: MIT
 
-# Build and pack a release presentmon tarball (clang-release only).
+# Build and pack a release presentmon tarball (portable-release preset: glibc 2.35 baseline, static C++ runtime).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repo_root}"
 
-preset="clang-release"
+preset="portable-release"
 build_dir="${repo_root}/build/${preset}"
 dist_dir="${repo_root}/dist"
 staging_root="${dist_dir}/staging"
@@ -37,6 +37,10 @@ Options:
   --encrypted-only            With --gpg-passphrase-file, remove plain .tar.gz after .gpg
   --dry-run                   Resolve version and beta checks only
   -h, --help                  Show help
+
+Environment:
+  PMON_DEPLOY_CXX             C++ compiler for the portable configure when the preset's unversioned clang++ is not
+                              installed (for example clang++-21); passed as -DCMAKE_CXX_COMPILER on every deploy
 
 Exit codes: 10 duplicate beta (mild), 11 downgrade beta (severe)
 EOF
@@ -191,14 +195,42 @@ rm -rf "${stage_dir}"
 mkdir -p "${stage_dir}/vklayer" "${stage_dir}/extras/telemetry"
 
 echo "deploy: configuring ${preset} ..."
-cmake --preset "${preset}" -DPMON_VERSION_PRERELEASE="${prerelease}" "${repo_root}"
+# The release always builds the tests, probe, and presentbench2 (the runtime check needs them), whatever an older cache says.
+configure_args=(-DPMON_VERSION_PRERELEASE="${prerelease}" -DBUILD_TESTING=ON -DPMON_BUILD_PRESENTBENCH2=ON)
+if [[ -n "${PMON_DEPLOY_CXX:-}" ]]; then
+	configure_args+=(-DCMAKE_CXX_COMPILER="${PMON_DEPLOY_CXX}")
+fi
+cmake --preset "${preset}" "${configure_args[@]}" "${repo_root}"
+
+# A preset configure after a compiler change discards the cache and still exits 0, so check the result before building.
+cache_file="${build_dir}/CMakeCache.txt"
+portable_problem=""
+if [[ ! -f "${cache_file}" ]]; then
+	portable_problem="no CMakeCache.txt"
+elif ! grep -qx 'PMON_PORTABLE:BOOL=ON' "${cache_file}"; then
+	portable_problem="PMON_PORTABLE is not ON"
+elif ! grep -qE '^CMAKE_TOOLCHAIN_FILE:FILEPATH=.*/cmake/PmonPortableToolchain\.cmake$' "${cache_file}"; then
+	portable_problem="CMAKE_TOOLCHAIN_FILE is not cmake/PmonPortableToolchain.cmake"
+elif ! grep -qE '^CMAKE_CXX_FLAGS:STRING=.*--gcc-install-dir=' "${cache_file}"; then
+	portable_problem="CMAKE_CXX_FLAGS lacks --gcc-install-dir"
+elif ! grep -qE '^PMON_SYSROOT_CACHE_DIR:PATH=.+$' "${cache_file}"; then
+	portable_problem="PMON_SYSROOT_CACHE_DIR is not recorded"
+fi
+if [[ -n "${portable_problem}" ]]; then
+	echo "deploy: ${build_dir} is not a portable configuration (${portable_problem}); nothing was built. Delete it and run deploy again (set PMON_DEPLOY_CXX to select a versioned clang++; a compiler other than the cached one makes CMake discard the cache)" >&2
+	rm -rf -- "${stage_dir}"
+	exit 1
+fi
+# The sysroot cache directory the build tree recorded on its first configure (never the calling environment's).
+sysroot_cache_dir="$(sed -n 's/^PMON_SYSROOT_CACHE_DIR:PATH=//p' "${cache_file}" | head -n 1)"
 
 echo "deploy: building ..."
 PMON_BUILD_DIR="${build_dir}" "${repo_root}/scripts/build-product.sh"
 
 presentmon_bin="${build_dir}/presentmon"
+presentbench2_bin="${build_dir}/presentbench2"
 vklayer_dir="${build_dir}/vklayer"
-for f in "${presentmon_bin}" "${vklayer_dir}/libpmon_vulkan_layer.so" "${vklayer_dir}/VkLayer_PresentMon.json"; do
+for f in "${presentmon_bin}" "${presentbench2_bin}" "${vklayer_dir}/libpmon_vulkan_layer.so" "${vklayer_dir}/VkLayer_PresentMon.json"; do
 	if [[ ! -e "${f}" ]]; then
 		echo "deploy: missing build artifact: ${f}" >&2
 		exit 1
@@ -206,6 +238,7 @@ for f in "${presentmon_bin}" "${vklayer_dir}/libpmon_vulkan_layer.so" "${vklayer
 done
 
 install -m755 "${presentmon_bin}" "${stage_dir}/presentmon"
+install -m755 "${presentbench2_bin}" "${stage_dir}/presentbench2"
 install -m755 "${vklayer_dir}/libpmon_vulkan_layer.so" "${stage_dir}/vklayer/"
 install -m644 "${vklayer_dir}/VkLayer_PresentMon.json" "${stage_dir}/vklayer/"
 install -m644 "${repo_root}/docs/QUICKSTART.md" "${stage_dir}/QUICKSTART.md"
@@ -217,14 +250,46 @@ install -m644 "${repo_root}/scripts/udev/99-powercap-intel-rapl.rules" "${stage_
 install -dm755 "${stage_dir}/extras/hotkey"
 install -m755 "${repo_root}/scripts/install-input-group-permissions.sh" "${stage_dir}/extras/hotkey/install-input-group-permissions.sh"
 
+# Portable release gates run on the staged files, before any tarball or dist/ change.
+deploy_fail_staged() {
+	echo "deploy: $1; nothing was packed (staging removed)" >&2
+	rm -rf -- "${stage_dir}"
+	exit 1
+}
+
+echo "deploy: checking glibc compatibility of staged files ..."
+if ! python3 "${repo_root}/scripts/portable/check-glibc-compat.py" --recursive "${stage_dir}"; then
+	deploy_fail_staged "glibc compatibility gate failed"
+fi
+
+echo "deploy: running old-glibc runtime check ..."
+sysroot_root="$(python3 "${repo_root}/scripts/portable/sysroot.py" path --cache-dir "${sysroot_cache_dir}")" || deploy_fail_staged "sysroot setup failed"
+if ! python3 "${repo_root}/scripts/portable/run-old-glibc-runtime-test.py" \
+	--sysroot "${sysroot_root}" \
+	--presentmon "${stage_dir}/presentmon" \
+	--presentbench2 "${stage_dir}/presentbench2" \
+	--layer "${stage_dir}/vklayer/libpmon_vulkan_layer.so" \
+	--probe "${build_dir}/pmon_layer_probe" \
+	--tests-dir "${build_dir}"; then
+	deploy_fail_staged "old-glibc runtime check failed"
+fi
+
 version_text="$("${stage_dir}/presentmon" --version)"
 version_out="${stage_dir}/.version-output.txt"
 printf '%s' "${version_text}" >"${version_out}"
 
-python3 - "${stage_dir}/BUILD_INFO.json" "${version_out}" "${base_version}" "${full_version}" "${prerelease}" "${beta_n}" "${preset}" "${arch}" "${tarball_name}" <<'PY'
+min_glibc="$(python3 "${repo_root}/scripts/portable/sysroot.py" info glibc-baseline)"
+sysroot_digest="$(python3 "${repo_root}/scripts/portable/sysroot.py" info digest)"
+
+# The installer's glibc baseline: one line MAJOR.MINOR. Written before manifest.txt and SHA256SUMS list the package.
+printf '%s\n' "${min_glibc}" >"${stage_dir}/MIN_GLIBC"
+chmod 644 "${stage_dir}/MIN_GLIBC"
+
+python3 - "${stage_dir}/BUILD_INFO.json" "${version_out}" "${base_version}" "${full_version}" "${prerelease}" "${beta_n}" "${preset}" "${arch}" "${tarball_name}" "${min_glibc}" "${sysroot_digest}" <<'PY'
 import json, re, sys
 out_path, version_path = sys.argv[1], sys.argv[2]
 base, full, prerelease, beta_n_s, preset, arch, tarball = sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7], sys.argv[8], sys.argv[9]
+min_glibc, sysroot_digest = sys.argv[10], sys.argv[11]
 text = open(version_path).read()
 git_m = re.search(r"^commit: (\S+)", text, re.M)
 built_m = re.search(r"^built: (\S+)", text, re.M)
@@ -240,6 +305,8 @@ info = {
     "buildPreset": preset,
     "arch": arch,
     "tarball": tarball,
+    "minGlibc": min_glibc,
+    "sysrootManifestSha256": sysroot_digest,
     "versionOutput": text,
 }
 with open(out_path, "w") as f:

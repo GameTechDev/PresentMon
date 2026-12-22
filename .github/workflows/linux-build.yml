@@ -1,7 +1,8 @@
 # Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: MIT
 
-# Build the PresentMon Linux product under Linux/ (Clang + CMake presets).
+# Build the PresentMon Linux product under Linux/. Two jobs run in parallel: `build` (portable glibc 2.35 preset: Clang 21
+# + lld, pinned sysroot) and `build-host` (host-native clang-release preset against the runner's own packages).
 name: Linux build
 
 on:
@@ -38,35 +39,70 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Default /usr/bin/clang++ on the runner is too old for -Wmissing-designated-field-initializers.
+      # Clang 21 and lld 21 come from apt.llvm.org through scripts/ci/install-llvm.sh (repository key pinned by
+      # fingerprint, no remote script is run); the sysroot (glibc 2.35, Wayland/XCB/Vulkan dev files)
+      # is downloaded by the build from the pinned manifest, so no -dev packages are installed on the runner.
+      # The sysroot supplies headers and link libraries only; portable test binaries execute on the host loader
+      # (build-time catch_discover_tests and the unit-test step), so the three runtime libraries are installed.
       - name: Install build dependencies
         run: |
-          sudo apt-get update
+          scripts/ci/install-llvm.sh 21
           sudo apt-get install -y --no-install-recommends \
-            clang-19 \
             cmake \
             ninja-build \
             glslang-tools \
-            libvulkan-dev \
-            libwayland-dev \
-            wayland-protocols \
-            libxcb1-dev
+            libwayland-bin \
+            python3 \
+            pkg-config \
+            zstd \
+            libvulkan1 \
+            libwayland-client0 \
+            libxcb1
 
-      - name: Configure (clang-release preset)
-        run: cmake --preset clang-release -DCMAKE_CXX_COMPILER=clang++-19
+      # The cache key is the sysroot key from the acquisition tool (manifest digest and format version).
+      - name: Compute sysroot key
+        id: sysroot-key
+        run: echo "key=$(python3 scripts/portable/sysroot.py key)" >> "$GITHUB_OUTPUT"
+
+      # Sysroot cache location for the portable preset.
+      - name: Set sysroot cache directory
+        run: echo "PMON_SYSROOT_CACHE_DIR=${RUNNER_TEMP}/pmon-sysroot" >> "${GITHUB_ENV}"
+
+      - name: Restore pinned sysroot
+        id: sysroot-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/pmon-sysroot
+          key: pmon-sysroot-${{ steps.sysroot-key.outputs.key }}
+
+      - name: Configure (portable-release preset)
+        run: cmake --preset portable-release -DCMAKE_CXX_COMPILER=clang++-21
+
+      # Saved right after Configure, which acquires the sysroot: configure success means a complete entry exists,
+      # so a later build or test failure still leaves a restorable cache. Skipped when the restore hit.
+      - name: Save pinned sysroot
+        if: steps.sysroot-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/pmon-sysroot
+          key: pmon-sysroot-${{ steps.sysroot-key.outputs.key }}
 
       - name: Build
-        run: cmake --build --preset clang-release -j "$(nproc)"
+        run: cmake --build --preset portable-release -j "$(nproc)"
 
       - name: Unit tests (CI tag)
         id: ci_unit_tests
-        run: ./scripts/run-ci-unit-tests.sh --preset clang-release --junit-dir build/clang-release/ci-junit
+        run: ./scripts/run-ci-unit-tests.sh --preset portable-release --junit-dir build/portable-release/ci-junit
 
       # Generated SPIR-V must match its sources, and library includes must respect the module boundaries.
       - name: Generated shaders and include boundaries
         run: |
-          ctest --test-dir build/clang-release -R 'SpirvUpToDate' --output-on-failure
+          ctest --test-dir build/portable-release -R 'SpirvUpToDate' --output-on-failure
           ./scripts/check-lib-include-boundaries.sh
+
+      # Portable-only checks: the glibc compatibility gate, the old-glibc runtime test, and the host-leakage check.
+      - name: glibc compatibility gate, old-glibc runtime test, and host-leakage check
+        run: ctest --test-dir build/portable-release -L portable --output-on-failure
 
       # `defaults.run.working-directory` applies only to `run:` steps; `uses:` actions
       # resolve paths from the repository root, so JUnit output lives under Linux/.
@@ -75,7 +111,7 @@ jobs:
         if: success() || failure()
         with:
           name: CI unit tests (Catch [ci])
-          path: Linux/build/clang-release/ci-junit/*.xml
+          path: Linux/build/portable-release/ci-junit/*.xml
           reporter: java-junit
           fail-on-error: true
 
@@ -84,5 +120,59 @@ jobs:
         if: always()
         with:
           name: ci-unit-test-junit-${{ github.run_id }}
+          path: Linux/build/portable-release/ci-junit/
+          if-no-files-found: warn
+
+  # Host-native release preset against the runner's own development packages. No sysroot, no sysroot cache, and no
+  # portable-only checks: it covers code paths that only compile against newer host headers, and runs the CI-tagged
+  # unit tests and script tests of the host-native build.
+  build-host:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          scripts/ci/install-llvm.sh 21
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            ninja-build \
+            glslang-tools \
+            pkg-config \
+            python3 \
+            libwayland-bin \
+            libstdc++-14-dev \
+            libvulkan-dev \
+            libwayland-dev \
+            wayland-protocols \
+            libxcb1-dev
+
+      - name: Configure (clang-release preset)
+        run: cmake --preset clang-release -DCMAKE_CXX_COMPILER=clang++-21
+
+      - name: Build
+        run: cmake --build --preset clang-release -j "$(nproc)"
+
+      - name: Unit tests (CI tag)
+        id: ci_unit_tests
+        run: ./scripts/run-ci-unit-tests.sh --preset clang-release --junit-dir build/clang-release/ci-junit
+
+      # `defaults.run.working-directory` applies only to `run:` steps; `uses:` actions
+      # resolve paths from the repository root, so JUnit output lives under Linux/.
+      - name: Publish unit test results (JUnit)
+        uses: dorny/test-reporter@v1.9.1
+        if: success() || failure()
+        with:
+          name: CI unit tests (Catch [ci], host-native)
+          path: Linux/build/clang-release/ci-junit/*.xml
+          reporter: java-junit
+          fail-on-error: true
+
+      - name: Upload CI unit test JUnit artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-unit-test-junit-host-${{ github.run_id }}
           path: Linux/build/clang-release/ci-junit/
           if-no-files-found: warn

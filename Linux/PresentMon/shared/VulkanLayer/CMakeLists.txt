@@ -78,6 +78,11 @@ function(pmon_add_vulkan_layer target output_dir)
     "-Wl,--exclude-libs,ALL"
     "-Wl,-z,nodelete"
   )
+  # Every preset: the layer exports only the Vulkan loader entry points (statically linked C++ runtime symbols stay local).
+  target_link_options(${target} PRIVATE
+    "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/layer-exports.map"
+  )
+  set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/layer-exports.map")
   set_target_properties(${target} PROPERTIES
     OUTPUT_NAME pmon_vulkan_layer
     LIBRARY_OUTPUT_DIRECTORY "${output_dir}"

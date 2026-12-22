@@ -4,6 +4,7 @@ Command-line monitor for Vulkan application performance on Linux. It captures **
 
 ## Requirements
 
+- **glibc 2.35 or newer** (Ubuntu 22.04 is the oldest supported Ubuntu; Debian 12+, Arch, CachyOS, Bazzite, and SteamOS also work). Check with `getconf GNU_LIBC_VERSION`. The release package bundles its own C++ runtime, so no separate libstdc++ is needed. `install.sh` refuses to install on an older glibc.
 - Linux with a **Vulkan loader** and drivers for your GPU
 - A **logged-in graphical session** (`DISPLAY` or `WAYLAND_DISPLAY` set)
 - For optional **CPU package power** (`cpu_power` in CSV): Intel RAPL sysfs and the telemetry setup in [Telemetry](#telemetry) (bundled with this package under `extras/telemetry/`)

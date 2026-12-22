@@ -35,6 +35,15 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
+# Every script test under tests/ is discovered by name pattern, so a new test cannot be skipped silently.
+shopt -s nullglob
+script_test_paths=("${repo_root}"/tests/*_test.py)
+shopt -u nullglob
+if [[ ${#script_test_paths[@]} -eq 0 ]]; then
+	echo "run-ci-unit-tests.sh: no tests/*_test.py script tests found" >&2
+	exit 1
+fi
+
 if [[ ! -d "${build_dir}" ]]; then
 	echo "run-ci-unit-tests.sh: build directory not found: ${build_dir}" >&2
 	exit 1
@@ -74,19 +83,22 @@ if [[ -n "${summary_file}" ]]; then
 fi
 
 overall_exit=0
-echo "run-ci-unit-tests.sh: compare_captures_test.py [ci]"
-set +e
-python3 "${repo_root}/tests/compare_captures_test.py"
-script_test_exit=$?
-set -e
-script_test_result="pass"
-if [[ ${script_test_exit} -ne 0 ]]; then
-	script_test_result="**fail**"
-	overall_exit=1
-fi
-if [[ -n "${summary_file}" ]]; then
-	echo "| \`compare_captures_test.py\` | ${script_test_result} | - |" >>"${summary_file}"
-fi
+for script_test_path in "${script_test_paths[@]}"; do
+	script_test="$(basename "${script_test_path}")"
+	echo "run-ci-unit-tests.sh: ${script_test} [ci]"
+	set +e
+	python3 "${script_test_path}"
+	script_test_exit=$?
+	set -e
+	script_test_result="pass"
+	if [[ ${script_test_exit} -ne 0 ]]; then
+		script_test_result="**fail**"
+		overall_exit=1
+	fi
+	if [[ -n "${summary_file}" ]]; then
+		echo "| \`${script_test}\` | ${script_test_result} | - |" >>"${summary_file}"
+	fi
+done
 
 for name in "${executables[@]}"; do
 	exe="${build_dir}/${name}"

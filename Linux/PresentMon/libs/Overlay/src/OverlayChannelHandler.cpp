@@ -200,7 +200,14 @@ void OverlayChannelHandler::SetVisible(const bool visible)
 std::vector<uint32_t> OverlayChannelHandler::GetConnectedPids() const
 {
 	const std::lock_guard lock(mutex_);
-	return pidByConnection_ | std::views::values | std::ranges::to<std::vector>();
+	// A plain loop: clang with libstdc++ 14 cannot compile std::ranges::to here (forward_like is used before its
+	// deduced return type is defined).
+	std::vector<uint32_t> pids;
+	pids.reserve(pidByConnection_.size());
+	for (const auto& entry : pidByConnection_) {
+		pids.push_back(entry.second);
+	}
+	return pids;
 }
 
 OverlayChannelStats OverlayChannelHandler::Stats() const

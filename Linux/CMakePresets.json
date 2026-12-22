@@ -50,6 +50,16 @@
         "CMAKE_C_FLAGS": "-fsanitize=thread",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
       }
+    },
+    {
+      "name": "portable-release",
+      "displayName": "Portable Release (glibc 2.35 sysroot, clang 21 + lld)",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/PmonPortableToolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PMON_PORTABLE": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -68,6 +78,10 @@
     {
       "name": "clang-tsan",
       "configurePreset": "clang-tsan"
+    },
+    {
+      "name": "portable-release",
+      "configurePreset": "portable-release"
     }
   ],
   "testPresets": [
@@ -95,6 +109,13 @@
     {
       "name": "clang-tsan",
       "configurePreset": "clang-tsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "portable-release",
+      "configurePreset": "portable-release",
       "output": {
         "outputOnFailure": true
       }

@@ -105,11 +105,49 @@ discover_x11_display() {
 	done
 }
 
+# Auth file of this user's running Xwayland (its -auth argument) that serves ${DISPLAY}; any Xwayland when
+# DISPLAY is unset. Prints nothing when there is none. GNOME leaves stale .mutter-Xwaylandauth.* files behind,
+# so the file the live server uses is the only reliable choice.
+xwayland_auth_file() {
+	command -v ps >/dev/null 2>&1 || return 0
+
+	local want="${DISPLAY:-}"
+	want="${want%%.*}"
+	local line tok prev disp auth
+	local -a toks
+	while IFS= read -r line; do
+		read -ra toks <<<"${line}"
+		[[ "${#toks[@]}" -gt 0 && "${toks[0]##*/}" == "Xwayland" ]] || continue
+		disp="" auth="" prev=""
+		for tok in "${toks[@]}"; do
+			if [[ -z "${disp}" && "${tok}" == :[0-9]* ]]; then
+				disp="${tok}"
+			fi
+			if [[ "${prev}" == "-auth" ]]; then
+				auth="${tok}"
+			fi
+			prev="${tok}"
+		done
+		[[ -n "${auth}" && -e "${auth}" ]] || continue
+		if [[ -z "${want}" || "${want}" == "${disp}" ]]; then
+			printf '%s' "${auth}"
+			return 0
+		fi
+	done < <(ps -ww -u "${uid}" -o args= 2>/dev/null || true)
+}
+
 discover_xauthority() {
 	[[ -n "${XAUTHORITY:-}" ]] && return 0
-	[[ -z "${XDG_RUNTIME_DIR:-}" || ! -d "${XDG_RUNTIME_DIR}" ]] && return 0
 
 	local auth
+	auth="$(xwayland_auth_file)"
+	if [[ -n "${auth}" ]]; then
+		export XAUTHORITY="${auth}"
+		return 0
+	fi
+
+	[[ -z "${XDG_RUNTIME_DIR:-}" || ! -d "${XDG_RUNTIME_DIR}" ]] && return 0
+
 	for auth in "${XDG_RUNTIME_DIR}"/.mutter-Xwaylandauth.* "${XDG_RUNTIME_DIR}"/.Xauthority; do
 		if [[ -e "${auth}" ]]; then
 			export XAUTHORITY="${auth}"

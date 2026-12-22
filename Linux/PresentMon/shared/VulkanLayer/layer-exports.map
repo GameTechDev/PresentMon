@@ -1,0 +1,13 @@
+/* Copyright (C) 2026 Intel Corporation
+ * SPDX-License-Identifier: MIT */
+
+{
+  global:
+    vkNegotiateLoaderLayerInterfaceVersion;
+    vkGetInstanceProcAddr;
+    vkGetDeviceProcAddr;
+    vkCreateInstance;
+    vkCreateDevice;
+  local:
+    *;
+};

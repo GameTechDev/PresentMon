@@ -73,6 +73,49 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
+# glibc preflight: runs before any prompt or filesystem change. The baseline is the one-line MIN_GLIBC file that the
+# deploy writes into the package (MAJOR.MINOR). Pure bash and standard tools only (no python, awk, or sed): a damaged
+# MIN_GLIBC refuses the install; only a package without MIN_GLIBC (a development copy) skips the check.
+
+check_glibc() {
+	# A dangling symlink is a damaged package, not an absent file: it falls through to the unreadable refusal below.
+	if [[ ! -e MIN_GLIBC && ! -L MIN_GLIBC ]]; then
+		echo "install: WARNING: no MIN_GLIBC in this package; skipping the glibc check" >&2
+		return 0
+	fi
+	if [[ ! -f MIN_GLIBC || ! -r MIN_GLIBC ]]; then
+		echo "install: MIN_GLIBC cannot be read; refusing to install (damaged package)" >&2
+		exit 1
+	fi
+	local baseline=""
+	baseline="$(cat -- MIN_GLIBC)" || {
+		echo "install: MIN_GLIBC cannot be read; refusing to install (damaged package)" >&2
+		exit 1
+	}
+	# The whole content (trailing newlines stripped, nothing else trimmed) must be exactly MAJOR.MINOR.
+	if [[ ! "${baseline}" =~ ^[0-9]+\.[0-9]+$ ]]; then
+		echo "install: MIN_GLIBC records a malformed glibc version '${baseline}' (expected MAJOR.MINOR); refusing to install" >&2
+		exit 1
+	fi
+	local host_raw=""
+	host_raw="$(getconf GNU_LIBC_VERSION 2>/dev/null)" || host_raw=""
+	if [[ ! "${host_raw}" =~ ^glibc\ ([0-9]+)\.([0-9]+) ]]; then
+		echo "install: a glibc-based Linux distribution is required (could not determine the host glibc version)" >&2
+		exit 1
+	fi
+	local host_major="${BASH_REMATCH[1]}" host_minor="${BASH_REMATCH[2]}"
+	local host="${host_major}.${host_minor}"
+	[[ "${baseline}" =~ ^([0-9]+)\.([0-9]+)$ ]]
+	local base_major="${BASH_REMATCH[1]}" base_minor="${BASH_REMATCH[2]}"
+	# Base-10 arithmetic: a leading zero must not be read as octal.
+	if (( 10#${host_major} < 10#${base_major} || (10#${host_major} == 10#${base_major} && 10#${host_minor} < 10#${base_minor}) )); then
+		echo "install: this package requires glibc ${baseline} or newer; this host has glibc ${host}" >&2
+		exit 1
+	fi
+}
+
+check_glibc
+
 prompt_yes_no() {
 	local prompt="$1"
 	local default_yes="$2"
@@ -111,8 +154,11 @@ else
 	sudo rm -rf "${INSTALL_ROOT}"
 	sudo mkdir -p "${INSTALL_ROOT}"
 	sudo cp -a "${script_dir}/presentmon" "${INSTALL_ROOT}/"
+	if [[ -f "${script_dir}/presentbench2" ]]; then
+		sudo cp -a "${script_dir}/presentbench2" "${INSTALL_ROOT}/"
+	fi
 	sudo cp -a "${script_dir}/vklayer" "${INSTALL_ROOT}/"
-	for f in QUICKSTART.md USER_GUIDE.md BUILD_INFO.json manifest.txt SHA256SUMS install.sh uninstall.sh; do
+	for f in QUICKSTART.md USER_GUIDE.md MIN_GLIBC BUILD_INFO.json manifest.txt SHA256SUMS install.sh uninstall.sh; do
 		if [[ -f "${script_dir}/${f}" ]]; then
 			sudo cp -a "${script_dir}/${f}" "${INSTALL_ROOT}/"
 		fi

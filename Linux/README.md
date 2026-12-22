@@ -21,7 +21,7 @@ See [docs/COMPILERS.md](docs/COMPILERS.md).
 
 ## Deploy (release tarball)
 
-From `Linux/`, cut a **release** package (default `clang-release`, output under `dist/`):
+From `Linux/`, cut a **release** package. The deploy builds the `portable-release` preset (glibc 2.35 baseline, static C++ runtime, pinned sysroot; see [docs/COMPILERS.md](docs/COMPILERS.md)), then runs the glibc compatibility gate (`scripts/portable/check-glibc-compat.py`) and the old-glibc runtime check (`scripts/portable/run-old-glibc-runtime-test.py`) on the staged files. A failed check stops the deploy before anything is packed. Output goes under `dist/`:
 
 ```bash
 ./scripts/deploy-presentmon.sh --beta-release   # example: auto beta.N+1
@@ -141,7 +141,7 @@ If RAPL is present but unreadable, the capture summary line `cpu_power_w: unavai
 
 ## Tests
 
-- **CI (GitHub Actions):** On push or pull request targeting branch **`pmon-linux`** (when `Linux/**` changes), workflow [Linux build](../.github/workflows/linux-build.yml) runs `clang-release` build plus portable unit tests (`./scripts/run-ci-unit-tests.sh`, Catch tag `[ci]`). Full local unit suite is broader than CI.
+- **CI (GitHub Actions):** On push or pull request targeting branch **`pmon-linux`** (when `Linux/**` changes), workflow [Linux build](../.github/workflows/linux-build.yml) runs two jobs in parallel. The `build` job builds the **`portable-release`** preset with Clang 21 and lld 21 from apt.llvm.org, caches the pinned sysroot under its sysroot key (`python3 scripts/portable/sysroot.py key`, derived from the manifest `scripts/portable/sysroot.manifest` and the sysroot format version) saved as soon as configure acquires it, and runs CI-tagged unit tests (`./scripts/run-ci-unit-tests.sh`, Catch tag `[ci]`), the generated-shader and include-boundary checks, the glibc compatibility gate, the old-glibc runtime test, and the host-leakage check (`scripts/portable/check-host-leakage.py`). The `build-host` job builds the host-native **`clang-release`** preset against the runner's own packages, without the sysroot, and runs only the CI-tagged unit tests (`./scripts/run-ci-unit-tests.sh --preset clang-release`). Full local unit suite is broader than CI.
 - **Unit:** `ctest --preset clang-debug -L unit` (or run `presentmon_linux_unit_tests`)
 - **Integration (GravityMark / vkcube):** unpack presenter to `./GravityMark` (or set `GRAVITYMARK_DIR`), install **vulkan-tools** for optional vkcube smoke via `scripts/run-vkcube-presenter.sh`, then `./scripts/run-integration-tests.sh` (defaults to `build/clang-debug`; or `--preset clang-debug` / `--build-dir build/clang-debug`). The script attaches the logged-in user's Wayland/X11 session when `DISPLAY`/`WAYLAND_DISPLAY` are unset (e.g. SSH). You can still `source ./scripts/graphical-session-env.sh` manually before other commands.
 
