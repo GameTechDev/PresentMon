@@ -536,7 +536,11 @@ static void ProcessEvents(
                     }
 
                     if (computeAvg) {
-                        UpdateAverage(&chain->mUnifiedSwapChain.avgCPUDuration, m.msCPUBusy + m.msCPUWait);
+                        // Generated frames have no CPU or GPU work of their own.
+                        if (m.frameType == FrameType::NotSet || m.frameType == FrameType::Application) {
+                            UpdateAverage(&chain->mUnifiedSwapChain.avgCPUDuration, m.msCPUBusy + m.msCPUWait);
+                            UpdateAverage(&chain->mUnifiedSwapChain.avgGPUDuration, m.msGPUTime);
+                        }
                         if (m.msUntilDisplayed > 0) {
                             UpdateAverage(&chain->mUnifiedSwapChain.avgDisplayLatency, m.msDisplayLatency);
                             UpdateAverage(&chain->mUnifiedSwapChain.avgDisplayedTime, m.msDisplayedTime);

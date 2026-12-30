@@ -154,6 +154,69 @@ std::wstring RunEtlToCsv(std::wstring const& etlPath, wchar_t const* name, wchar
     return ::testing::Test::HasFailure() ? std::wstring() : csvPath;
 }
 
+// Runs PresentMon over an ETL with a console screen buffer as stdout, and returns the final statistics
+// it displayed. PresentMon clears them before it exits, so it runs as a debuggee: the statistics are
+// complete when its output thread exits, and it is suspended while that debug event is handled.
+std::wstring RunEtlToConsole(std::wstring const& etlPath)
+{
+    // A console is needed to create the screen buffer; this fails if there already is one.
+    auto allocatedConsole = AllocConsole() != 0;
+
+    std::wstring stats;
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
+    HANDLE screen = CreateConsoleScreenBuffer(GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                              &sa, CONSOLE_TEXTMODE_BUFFER, nullptr);
+    EXPECT_NE(screen, INVALID_HANDLE_VALUE);
+    if (screen != INVALID_HANDLE_VALUE) {
+        std::wstring cmdline(L'\"' + PresentMon::exePath_ + L"\" --no_csv --etl_file \"" + etlPath + L'\"');
+
+        STARTUPINFO si = {};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdOutput = screen;
+        PROCESS_INFORMATION pi = {};
+        auto started = CreateProcess(nullptr, &cmdline[0], nullptr, nullptr, TRUE, DEBUG_ONLY_THIS_PROCESS,
+                                     nullptr, nullptr, &si, &pi) != 0;
+        EXPECT_TRUE(started);
+        if (started) {
+            CONSOLE_SCREEN_BUFFER_INFO info = {};
+            GetConsoleScreenBufferInfo(screen, &info);
+            std::wstring text(info.dwSize.X * 50, L' ');
+            DEBUG_EVENT event = {};
+            while (event.dwDebugEventCode != EXIT_PROCESS_DEBUG_EVENT && WaitForDebugEvent(&event, INFINITE)) {
+                DWORD continueStatus = DBG_CONTINUE;
+                switch (event.dwDebugEventCode) {
+                case CREATE_PROCESS_DEBUG_EVENT: CloseHandle(event.u.CreateProcessInfo.hFile); break;
+                case LOAD_DLL_DEBUG_EVENT:       CloseHandle(event.u.LoadDll.hFile); break;
+                case EXCEPTION_DEBUG_EVENT:
+                    // The loader breaks once on startup, and again with STATUS_WX86_BREAKPOINT if PresentMon is x86.
+                    if (event.u.Exception.ExceptionRecord.ExceptionCode != EXCEPTION_BREAKPOINT &&
+                        event.u.Exception.ExceptionRecord.ExceptionCode != 0x4000001F) {
+                        continueStatus = (DWORD) DBG_EXCEPTION_NOT_HANDLED;
+                    }
+                    break;
+                case EXIT_THREAD_DEBUG_EVENT:
+                    DWORD numRead = 0;
+                    ReadConsoleOutputCharacterW(screen, &text[0], (DWORD) text.size(), {}, &numRead);
+                    if (text.find(L" GPU=") != std::wstring::npos) {
+                        stats = text;
+                    }
+                    break;
+                }
+                ContinueDebugEvent(event.dwProcessId, event.dwThreadId, continueStatus);
+            }
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+        }
+        CloseHandle(screen);
+    }
+
+    if (allocatedConsole) {
+        FreeConsole();
+    }
+    return stats;
+}
+
 }
 
 TEST(CommandLineTests, TerminateAfterTimed_0s)
@@ -243,3 +306,20 @@ TEST(CommandLineTests, QPCTimeInMilliSecondsKeepsTimeInMsColumn)
     qpcMsCsv.Close();
 }
 
+// The GPU duration in the console statistics was always 0.000ms with the default metrics.
+TEST(CommandLineTests, ConsoleStatisticsShowGPUDuration)
+{
+    std::wstring etlPath(goldDir_ + L"test_case_0.etl");
+    if (goldDir_.empty() || GetFileAttributesW(etlPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        GTEST_SKIP() << "Gold ETL not found: " << Convert(etlPath);
+    }
+
+    auto stats = RunEtlToConsole(etlPath);
+    ASSERT_FALSE(stats.empty()) << "PresentMon didn't display any statistics";
+
+    auto gpuDuration = 0.0;
+    for (size_t i = 0; (i = stats.find(L" GPU=", i)) != std::wstring::npos; i += 5) {
+        gpuDuration = std::max(gpuDuration, wcstod(&stats[i + 5], nullptr));
+    }
+    EXPECT_GT(gpuDuration, 0.0) << Convert(stats);
+}
