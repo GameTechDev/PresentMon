@@ -99,7 +99,11 @@ int RestartAsAdministrator(
 {
     // Get the exe path
     wchar_t exe_path[MAX_PATH] = {};
-    GetModuleFileNameW(NULL, exe_path, _countof(exe_path));
+    auto exe_path_len = GetModuleFileNameW(NULL, exe_path, _countof(exe_path));
+    if (exe_path_len == 0 || exe_path_len >= _countof(exe_path)) {
+        PrintError(L"error: failed to get the path of the current executable.\n");
+        return 2;
+    }
 
     // Combine arguments into single string and remove --restart_as_admin to
     // prevent an endless loop if the escalation fails.
