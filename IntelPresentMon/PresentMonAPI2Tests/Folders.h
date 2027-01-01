@@ -1,89 +1,92 @@
 #pragma once
 
+#include <string>
+#include "../CommonUtilities/test/TestArtifacts.h"
+
 namespace MultiClientTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\MultiClient";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "MultiClient");
 }
 
 namespace EtlLoggerTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\EtlLogger";
-	static constexpr const char* outFolder_ = "TestOutput\\EtlLogger";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "EtlLogger");
+	static const std::string outFolder_ = pmon::test::artifacts::GetCaseFolder("TestOutput", "EtlLogger");
 }
 
 namespace EtlTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\EtlTests";
-	static constexpr const char* outFolder_ = "TestOutput\\EtlTests";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "EtlTests");
+	static const std::string outFolder_ = pmon::test::artifacts::GetCaseFolder("TestOutput", "EtlTests");
 }
 
 namespace PacedPolling
 {
-	static constexpr const char* logFolder_ = "TestLogs\\PacedPolling";
-	static constexpr const char* outFolder_ = "TestOutput\\PacedPolling";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "PacedPolling");
+	static const std::string outFolder_ = pmon::test::artifacts::GetCaseFolder("TestOutput", "PacedPolling");
 }
 
 namespace PacedFrame
 {
-	static constexpr const char* logFolder_ = "TestLogs\\PacedFrame";
-	static constexpr const char* outFolder_ = "TestOutput\\PacedFrame";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "PacedFrame");
+	static const std::string outFolder_ = pmon::test::artifacts::GetCaseFolder("TestOutput", "PacedFrame");
 }
 
 namespace InterimBroadcasterTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\InterimBroadcaster";
-	static constexpr const char* outFolder_ = "TestOutput\\InterimBroadcaster";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "InterimBroadcaster");
+	static const std::string outFolder_ = pmon::test::artifacts::GetCaseFolder("TestOutput", "InterimBroadcaster");
 }
 
 namespace IpcComponentTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\IpcComponent";
-	static constexpr const char* outFolder_ = "TestOutput\\IpcComponent";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "IpcComponent");
+	static const std::string outFolder_ = pmon::test::artifacts::GetCaseFolder("TestOutput", "IpcComponent");
 }
 
 namespace IpcMcIntegrationTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\IpcMcIntegration";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "IpcMcIntegration");
 }
 
 namespace RealtimeMetricTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\RealtimeMetric";
-	static constexpr const char* outFolder_ = "TestOutput\\RealtimeMetric";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "RealtimeMetric");
+	static const std::string outFolder_ = pmon::test::artifacts::GetCaseFolder("TestOutput", "RealtimeMetric");
 }
 
 namespace LoggingTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\LoggingTests";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "LoggingTests");
 }
 
 namespace UiLaunchTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\UiLaunch";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "UiLaunch");
 }
 
 namespace CaptureCliWaitTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\CaptureCliWait";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "CaptureCliWait");
 }
 
 namespace CaptureCliLifecycleTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\CaptureCliLifecycle";
-	static constexpr const char* outFolder_ = "TestOutput\\CaptureCliLifecycle";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "CaptureCliLifecycle");
+	static const std::string outFolder_ = pmon::test::artifacts::GetCaseFolder("TestOutput", "CaptureCliLifecycle");
 }
 
 namespace MockTelemetryTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\MockTelemetry";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "MockTelemetry");
 }
 
 namespace PipeAcceptReliabilityTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\PipeAcceptReliability";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "PipeAcceptReliability");
 }
 
 namespace PipeSecurityRegressionTests
 {
-	static constexpr const char* logFolder_ = "TestLogs\\PipeSecurityRegression";
+	static const std::string logFolder_ = pmon::test::artifacts::GetCaseFolder("TestLogs", "PipeSecurityRegression");
 }

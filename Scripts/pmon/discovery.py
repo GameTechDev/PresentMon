@@ -235,11 +235,17 @@ def generate_vstest_ctest(
         environment_label_list = split_labels(environment_labels)
         name_pattern = re.compile(environment_name_regex) if environment_name_regex else None
         lines = ["# Generated from VSTest discovery. Do not edit."]
-        for fully_qualified_name in sorted(tests):
+        for case_index, fully_qualified_name in enumerate(sorted(tests), start=1):
             test_case = tests[fully_qualified_name]
             ctest_name = f"{test_prefix}{fully_qualified_name.replace('::', '.')}"
             filter_argument = f"/TestCaseFilter:FullyQualifiedName={fully_qualified_name}"
             display_name = str(test_case.get("DisplayName", ""))
+            case_label = re.sub(r"[^A-Za-z0-9_.-]+", "_", fully_qualified_name).strip("._")
+            case_id = f"{case_index:04d}-{case_label or 'test'}"
+            case_environment = [
+                value for value in test_environment.split(";") if value
+            ]
+            case_environment.append(f"PMON_TEST_CASE_ID={case_id}")
             selected_labels = (
                 environment_label_list
                 if name_pattern and name_pattern.search(display_name)
@@ -258,7 +264,7 @@ def generate_vstest_ctest(
             ]
             for name, value in (
                 ("LABELS", ";".join(labels)),
-                ("ENVIRONMENT", test_environment),
+                ("ENVIRONMENT", ";".join(case_environment)),
                 ("FIXTURES_REQUIRED", fixtures_required),
                 ("RESOURCE_LOCK", resource_lock),
             ):
