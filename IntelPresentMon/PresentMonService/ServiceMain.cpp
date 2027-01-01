@@ -3,6 +3,7 @@
 #include "../CommonUtilities/win/WinAPI.h"
 #include <tchar.h>
 #include <iostream>
+#include <vector>
 
 #include "../CommonUtilities/test/CrtDiagnosticsRedirect.h"
 #include "Service.h"
@@ -14,6 +15,16 @@
 #include "../CommonUtilities/log/IdentificationTable.h"
 
 TCHAR serviceName[MaxBufferLength] = TEXT("Intel PresentMon Service");
+
+namespace
+{
+	// _tmain receives the executable's configured ImagePath arguments. The SCM
+	// later invokes ServiceMain with the service name plus StartService args.
+	// Keep the process argv alive so ServiceMain can merge both sources.
+	int imagePathArgc = 0;
+	TCHAR** imagePathArgv = nullptr;
+}
+
 using namespace pmon;
 
 // common entry point whether invoked as service or as app
@@ -23,8 +34,17 @@ int CommonEntry(DWORD argc, LPTSTR* argv, bool asApp)
 	util::log::IdentificationTable::AddThisProcess("service");
 	util::log::IdentificationTable::AddThisThread("main");
 	logsetup::LogChannelManager logMan_;
-	// parse command line, return with error code from CLI11 if running as app
-	if (auto e = clio::Options::Init(argc, argv); e && asApp) {
+	// Parse command-line options. Capture diagnostics in service mode because
+	// the service normally has no console to receive CLI11's stderr output.
+	if (auto e = clio::Options::Init(argc, argv, !asApp); e) {
+		if (!asApp) {
+			const auto diagnostics = clio::Options::GetDiagnostics();
+			if (!diagnostics.empty()) {
+				OutputDebugStringA(diagnostics.c_str());
+				OutputDebugStringA("\n");
+				pmlog_error(diagnostics).no_trace();
+			}
+		}
 		return *e;
 	}
 	// configure windows registry access
@@ -72,11 +92,29 @@ int CommonEntry(DWORD argc, LPTSTR* argv, bool asApp)
 // callback registered with and called by the Service Control Manager
 VOID WINAPI ServiceMainCallback(DWORD argc, LPTSTR* argv)
 {
-	CommonEntry(argc, argv, false);
+	if (!imagePathArgv || imagePathArgc <= 0) {
+		CommonEntry(argc, argv, false);
+		return;
+	}
+
+	// argv[0] from ServiceMain is the service name, not an executable argument.
+	// Preserve the process command line as the base and append only arguments
+	// supplied to StartService(). TakeLast in the service options ensures the
+	// StartService value overrides a duplicate ImagePath value.
+	std::vector<LPTSTR> combinedArgs;
+	combinedArgs.reserve(static_cast<size_t>(imagePathArgc) + (argc > 0 ? argc - 1 : 0));
+	combinedArgs.insert(combinedArgs.end(), imagePathArgv, imagePathArgv + imagePathArgc);
+	if (argc > 1) {
+		combinedArgs.insert(combinedArgs.end(), argv + 1, argv + argc);
+	}
+	CommonEntry(static_cast<DWORD>(combinedArgs.size()), combinedArgs.data(), false);
 }
 
 int __cdecl _tmain(int argc, TCHAR* argv[])
 {
+	imagePathArgc = argc;
+	imagePathArgv = argv;
+
 	const SERVICE_TABLE_ENTRY dispatchTable[] = {
 		{serviceName, static_cast<LPSERVICE_MAIN_FUNCTION>(ServiceMainCallback)},
 		{NULL, NULL}
