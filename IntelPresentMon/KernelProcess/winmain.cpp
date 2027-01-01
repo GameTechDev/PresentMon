@@ -227,11 +227,18 @@ namespace kproc
 	bool TryAttachToParentConsole_()
 	{
 		const bool stdinRedirected = IsRedirectedStdHandle_(STD_INPUT_HANDLE);
+		const bool stdoutRedirected = IsRedirectedStdHandle_(STD_OUTPUT_HANDLE);
+		const bool stderrRedirected = IsRedirectedStdHandle_(STD_ERROR_HANDLE);
 		if (AttachConsole(ATTACH_PARENT_PROCESS)) {
-			// Rebind stdout/stderr to the console
+			// Only bind standard streams that were not redirected by the parent.
+			// Reopening a pipe or file as CONOUT$ breaks shell pipelines and capture.
 			FILE* f;
-			freopen_s(&f, "CONOUT$", "w", stdout);
-			freopen_s(&f, "CONOUT$", "w", stderr);
+			if (!stdoutRedirected) {
+				freopen_s(&f, "CONOUT$", "w", stdout);
+			}
+			if (!stderrRedirected) {
+				freopen_s(&f, "CONOUT$", "w", stderr);
+			}
 			// Preserve redirected stdin for automation commands such as %q.
 			if (!stdinRedirected) {
 				freopen_s(&f, "CONIN$", "r", stdin);
