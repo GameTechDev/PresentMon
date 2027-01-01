@@ -21,6 +21,9 @@
 #include <chrono>
 #include <thread>
 #include <vector>
+#include <array>
+#include <memory>
+#include <utility>
 #include <string_view>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
@@ -150,6 +153,36 @@ inline void AppendVerboseModulesArgs_(std::vector<std::string>& args,
 	args.insert(args.end(), values.begin(), values.end());
 }
 
+// Keeps a child process's stdout pipe drained when a test does not use it
+// as a request/response channel. Without a reader, a verbose child can block
+// once the OS pipe buffer fills.
+class TestStdoutDrain : public std::enable_shared_from_this<TestStdoutDrain>
+{
+public:
+	explicit TestStdoutDrain(std::shared_ptr<as::readable_pipe> pipe)
+		: pipe_{ std::move(pipe) }
+	{}
+
+	void Start()
+	{
+		Read_();
+	}
+
+private:
+	void Read_()
+	{
+		auto self = shared_from_this();
+		pipe_->async_read_some(as::buffer(buffer_), [self](const boost::system::error_code& error, std::size_t) {
+			if (!error) {
+				self->Read_();
+			}
+		});
+	}
+
+	std::shared_ptr<as::readable_pipe> pipe_;
+	std::array<char, 4096> buffer_{};
+};
+
 // base class to represent child processes launched by test cases
 class TestProcess
 {
@@ -157,10 +190,10 @@ public:
 	TestProcess(as::io_context& ioctx, JobManager& jm, const std::string& executable,
 		const std::vector<std::string>& args)
 		:
-		pipeFrom_{ ioctx },
+		pipeFrom_{ std::make_shared<as::readable_pipe>(stdoutIoctx_) },
 		pipeTo_{ ioctx },
 		process_{ ioctx, executable, args,
-			bp::process_stdio{ pipeTo_, pipeFrom_, nullptr } }
+			bp::process_stdio{ pipeTo_, *pipeFrom_, nullptr } }
 	{
 		jm.Attach(process_.native_handle());
 		Logger::WriteMessage(std::format(" - Launched process {{{}}} [{}]\n",
@@ -171,7 +204,13 @@ public:
 	TestProcess& operator=(const TestProcess&) = delete;
 	TestProcess(TestProcess&& other) noexcept = delete;
 	TestProcess& operator=(TestProcess&& other) noexcept = delete;
-	virtual ~TestProcess() noexcept = default;
+	virtual ~TestProcess() noexcept
+	{
+		if (stdoutDrainThread_.joinable()) {
+			stdoutIoctx_.stop();
+			stdoutDrainThread_.join();
+		}
+	}
 
 	void Murder()
 	{
@@ -226,11 +265,11 @@ public:
 		as::write(pipeTo_, as::buffer(std::format("{}{}\n", prefix, command)));
 
 		// read through the start marker and drop it (and any leading junk)
-		const auto n = as::read_until(pipeFrom_, readBufferFrom_, preamble);
+		const auto n = as::read_until(*pipeFrom_, readBufferFrom_, preamble);
 		readBufferFrom_.consume(n);
 
 		// read through the end marker, m counts bytes up to and including postamble
-		const auto m = as::read_until(pipeFrom_, readBufferFrom_, postamble);
+		const auto m = as::read_until(*pipeFrom_, readBufferFrom_, postamble);
 
 		// size string to accept payload
 		std::string payload;
@@ -243,10 +282,28 @@ public:
 
 		return payload;
 	}
+protected:
+	void DrainStdout()
+	{
+		stdoutDrain_ = std::make_shared<TestStdoutDrain>(pipeFrom_);
+		stdoutDrain_->Start();
+		// Run the pipe's own io_context. Some kernel-process tests intentionally
+		// suppress the service, so the fixture's shared io_context may have no
+		// runner thread at all.
+		stdoutDrainThread_ = std::thread([this] {
+			stdoutIoctx_.run();
+		});
+	}
+
 private:
-	as::readable_pipe pipeFrom_;
+	// Keep stdout draining independent of the fixture io_context: tests that
+	// suppress the service do not otherwise start a thread running that context.
+	as::io_context stdoutIoctx_;
+	std::shared_ptr<as::readable_pipe> pipeFrom_;
 	as::streambuf readBufferFrom_;
 	as::writable_pipe pipeTo_;
+	std::thread stdoutDrainThread_;
+	std::shared_ptr<TestStdoutDrain> stdoutDrain_;
 protected:
 	virtual std::string GetCommandPrefix_() const { return ""; }
 	virtual std::string GetCommandResponsePreamble_() const { return ""; }
@@ -514,7 +571,11 @@ public:
 		const CommonProcessArgs& common)
 		:
 		TestProcess{ ioctx, jm, "PresentMon.exe"s, MakeArgs_(customArgs, common) }
-	{}
+	{
+		// KernelProcess does not use TestProcess::Command(). Drain its stdout so
+		// console diagnostics cannot fill the child pipe and stall kernel startup.
+		DrainStdout();
+	}
 private:
 	std::vector<std::string> MakeArgs_(const std::vector<std::string>& customArgs,
 		const CommonProcessArgs& common)
