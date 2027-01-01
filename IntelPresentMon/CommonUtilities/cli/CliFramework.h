@@ -291,6 +291,18 @@ namespace pmon::util::cli
 		}
 	};
 
+	// Configure duplicate option handling for options that can be supplied
+	// by more than one command-line source (for example ImagePath and SCM args).
+	class TakeLast : RuleBase_
+	{
+	public:
+		template<class... T>
+		TakeLast(T&... elements)
+		{
+			(..., GetOption_(elements)->multi_option_policy(CLI::MultiOptionPolicy::TakeLast));
+		}
+	};
+
 	class AllowExtras : RuleBase_
 	{
 	public:

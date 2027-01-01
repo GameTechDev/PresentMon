@@ -48,6 +48,16 @@ namespace clio
 		Flag enableMockTelemetry{ this, "--enable-mock-telemetry", "Register mock telemetry GPU/system devices with synthetic sine-wave metrics" };
 		Flag mockTelemetryWithoutIdentity{ this, "--mock-telemetry-without-identity", "Mock telemetry GPU reports no LUID or PCI bus, so the telemetry coordinator is never released (requires --enable-mock-telemetry)" };
 
+		// Service startup options can be supplied in both the executable ImagePath
+		// and StartService(). The latter must win without changing CLI behavior for
+		// other applications that use the shared options framework.
+		TakeLast takeLast_{ etwSessionName, controlPipe, controlPipeAllowAuClients,
+			shmNamePrefix, frameRingSamples, telemetryRingSamples, debug, timedStop,
+			recoveryFailCount, etlTestFile, pacePlayback, logDir, enableStdioLog,
+			disableColorizedStdioLog, enableDebuggerLog, logLevel, logNamePid,
+			logVerboseModules, enableTestControl, enableMockTelemetry,
+			mockTelemetryWithoutIdentity };
+
 		static constexpr const char* description = "Intel PresentMon service for frame and system performance measurement";
 		static constexpr const char* name = "PresentMonService.exe";
 	};
