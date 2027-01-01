@@ -83,3 +83,6 @@ PresentMon/ddETWExternalEventsTEMP.BIN
 machine_expectations.json
 
 Directory.Build.props
+
+# Isolated test-run diagnostics and artifacts
+TestRuns/

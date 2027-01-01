@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Intel Corporation
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "TestArtifacts.h"
 
 #include <cstdint>
 #include <chrono>
@@ -11,7 +12,7 @@
 
 namespace pmon::util::test
 {
-    static constexpr const char* MachineExpectationOutputFolder = "TestOutput\\MachineExpectations";
+    inline const std::string MachineExpectationOutputFolder = pmon::test::artifacts::GetRunOutputFolder("MachineExpectations");
 
     struct MetricExpectation
     {

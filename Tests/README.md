@@ -16,6 +16,21 @@ ctest --test-dir build -C Debug -N
 ctest --test-dir build -C Debug -L deterministic --output-on-failure
 ```
 
+The API2 CTest registration also creates a unique run ID once per CTest
+invocation and a stable case ID for each discovered test method. Logs and
+outputs are stored under `TestRuns/current/cases/<NNNN-test-name>/`, while
+machine expectation measurements are stored under the same run root. At the
+start of the next run, the previous `TestRuns/current` directory is rotated to
+`TestRuns/.prev`; rotation problems are recorded in
+`rotation-warnings.txt` and do not stop test execution. Failed-test artifacts
+remain available in the current run until the next rotation.
+
+The rotation leaves `AgentDiagnostics` untouched. Module initialization only
+creates the case-specific suite directories and never wipes another test's
+logs or output. For standalone IDE/VSTest runs, the helper falls back to a
+process-scoped run ID. Set `PMON_TEST_RUN_ID` and `PMON_TEST_CASE_ID`
+explicitly when coordinating separate test processes outside CTest.
+
 Names preserve the familiar executable, suite, and method components, for
 example `PresentMonUnitTests.AlgorithmTests.TestExtremeQueue.MaxAddEmpty`.
 Running CTest normally prints one pass/fail row per method. Use `-R` to select a
@@ -114,3 +129,15 @@ The test system will automatically discover and register tests for each matching
 - The `.local.runsettings` files are ignored by git, so your local paths won't be committed
 - Tests are dynamically registered at runtime based on the files found
 - Each CSV file creates a separate test case in Test Explorer
+
+#### Artifact-run helper regression tests
+
+From the repository root, run the standard-library tests for run-ID creation and
+artifact rotation with:
+
+```powershell
+py -3 -m unittest discover -s Scripts\tests -p "test_*.py" -v
+```
+
+These tests cover first-run setup, successive-run rotation, stale-backup removal,
+and the non-destructive fallback used when rotation fails.

@@ -513,6 +513,26 @@ function(pmon_collect_ctest_build_dependencies output_list)
     set(${output_list} "${deps}" PARENT_SCOPE)
 endfunction()
 
+function(pmon_register_test_run_id_fixture output_variable)
+    set(run_id_file "${CMAKE_BINARY_DIR}/pmon-test-run-id.txt")
+    add_test(
+        NAME presentmon.test_run_id.ensure
+        COMMAND
+            "${PMON_PYTHON_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/Scripts/create_test_run_id.py"
+            --output-file "${run_id_file}"
+            --artifact-root "$<TARGET_FILE_DIR:PresentMonAPI2Tests>/TestRuns"
+    )
+    set_tests_properties(
+        presentmon.test_run_id.ensure
+        PROPERTIES
+            FIXTURES_SETUP pmon_test_run_id
+            LABELS "infrastructure"
+            WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    )
+    set(${output_variable} "${run_id_file}" PARENT_SCOPE)
+endfunction()
+
 function(pmon_register_all_ctests)
     pmon_configure_presentmon_test_runsettings()
     pmon_apply_test_runsettings("${PMON_PRESENTMON_TESTS_GENERATED_RUNSETTINGS}")
@@ -532,6 +552,9 @@ function(pmon_register_all_ctests)
     endif()
 
     if(PMON_BUILD_API2_TESTS AND TARGET PresentMonAPI2Tests)
+        # All isolated VSTest child processes share one unique run root for this
+        # CTest invocation. The fixture runs once before the API2 methods.
+        pmon_register_test_run_id_fixture(PMON_TEST_RUN_ID_FILE)
         pmon_register_vstest_leaf_tests(
             TARGET PresentMonAPI2Tests
             TEST_PREFIX "PresentMonAPI2Tests."
@@ -540,8 +563,8 @@ function(pmon_register_all_ctests)
             ENVIRONMENT_LABELS api2.realtime environment
             ENVIRONMENT_NAME_REGEX "${PMON_API2_CTEST_ENVIRONMENT_NAME_REGEX}"
             TEST_ENVIRONMENT
-                "PRESENTMON_ADDITIONAL_TEST_DIR=${PMON_PRESENTMON_TESTS_DATA_DIR}"
-            FIXTURES_REQUIRED pmon_auxdata
+                "PRESENTMON_ADDITIONAL_TEST_DIR=${PMON_PRESENTMON_TESTS_DATA_DIR};PMON_TEST_RUN_ID_FILE=${PMON_TEST_RUN_ID_FILE}"
+            FIXTURES_REQUIRED "pmon_auxdata;pmon_test_run_id"
             RESOURCE_LOCK pmon_vstest
         )
     endif()
